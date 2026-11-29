@@ -1,0 +1,10 @@
+name: Bolts CI Verification - ZipLex
+on:
+  workflow_call:
+  workflow_dispatch:
+
+jobs:
+  ziplex:
+    uses: ./.github/workflows/bolts-CI-verification-run.yml
+    with:
+      project: lexers/regex/ziplex
