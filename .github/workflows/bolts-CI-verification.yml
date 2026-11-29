@@ -9,11 +9,11 @@ jobs:
   fast:
     name: Fast tests
     uses: ./.github/workflows/bolts-CI-verification-fast.yml
-  ziplex:
-    name: ZipLex
-    needs: fast
-    uses: ./.github/workflows/bolts-CI-verification-ziplex.yml
   qoi:
     name: QOI
-    needs: ziplex
+    needs: fast
     uses: ./.github/workflows/bolts-CI-verification-qoi.yml
+  ziplex:
+    name: ZipLex
+    needs: qoi
+    uses: ./.github/workflows/bolts-CI-verification-ziplex.yml

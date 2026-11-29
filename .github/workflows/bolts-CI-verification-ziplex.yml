@@ -1,6 +1,10 @@
 name: Bolts CI Verification - ZipLex
 on:
   workflow_call:
+    inputs:
+      reuse-result:
+        type: boolean
+        default: true
   workflow_dispatch:
 
 jobs:
@@ -8,3 +12,5 @@ jobs:
     uses: ./.github/workflows/bolts-CI-verification-run.yml
     with:
       project: lexers/regex/ziplex
+      source-dir: src/main/scala
+      reuse-result: ${{ inputs.reuse-result == true }}

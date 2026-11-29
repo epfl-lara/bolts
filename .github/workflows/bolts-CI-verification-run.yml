@@ -5,18 +5,60 @@ on:
       project:
         description: Project to verify. Omit this input to run the fast tests.
         type: string
+      source-dir:
+        description: Directory of Scala sources relative to the project.
+        type: string
+      reuse-result:
+        description: Skip project verification if a matching successful run is cached.
+        type: boolean
+        default: false
 
 env:
   # Java options, read by the sbt launcher and the Stainless launcher scripts
   JAVA_OPTS: -Dsbt.io.implicit.relative.glob.conversion=allow -Xss512M -Xms1024M -Xmx32G -XX:MaxMetaspaceSize=2G -XX:+UseCodeCacheFlushing -XX:ReservedCodeCacheSize=768M
   JAVA_OPTS_TMP_DIR: /tmp/tmp_${{ github.run_id }}_${{ github.run_attempt }}
+  VERIFICATION_RESULT: .bolts-verification-success
 jobs:
   verify:
     runs-on: [self-hosted, linux]
     steps:
     - name: Checkout
       uses: actions/checkout@v6
+    - name: Fingerprint project verification inputs
+      if: inputs.project != ''
+      id: fingerprint
+      shell: bash
+      env:
+        PROJECT: ${{ inputs.project }}
+        SOURCE_DIR: ${{ inputs.source-dir }}
+      run: |
+        # Hash tracked files by path and content. Reading the files follows ZipLex's links to MutableMaps.
+        checksum=$(git ls-files -z -- ":(glob)$PROJECT/$SOURCE_DIR/**/*.scala" \
+          "$PROJECT/verify.sh" "$PROJECT/stainless.conf" \
+          run-one-test.sh install_stainless_and_solvers.sh \
+          .github/workflows/setup/action.yml .github/workflows/bolts-CI-verification-run.yml \
+          | xargs -0 -r sha256sum -- | sha256sum)
+        echo "key-prefix=bolts-verification-$RUNNER_OS-$RUNNER_ARCH-$PROJECT-${checksum%% *}" >> "$GITHUB_OUTPUT"
+        if ref=$(git ls-remote --exit-code https://github.com/epfl-lara/stainless.git refs/heads/main); then
+          echo "stainless=${ref%%$'\t'*}" >> "$GITHUB_OUTPUT"
+        else
+          echo "::warning::Could not resolve Stainless main for the cache lookup. Running verification."
+        fi
+    - name: Look up a successful verification
+      if: steps.fingerprint.outputs.stainless != ''
+      id: cached
+      continue-on-error: true
+      uses: actions/cache/restore@v5
+      with:
+        path: ${{ env.VERIFICATION_RESULT }}
+        key: ${{ steps.fingerprint.outputs.key-prefix }}-${{ steps.fingerprint.outputs.stainless }}
+        lookup-only: true
+    - name: Report reused verification
+      if: inputs.reuse-result && steps.cached.outputs.cache-hit == 'true'
+      run: echo "Reused a successful verification for the same inputs and Stainless revision." >> "$GITHUB_STEP_SUMMARY"
     - name: Setup
+      if: steps.cached.outputs.cache-hit != 'true' || !inputs.reuse-result
+      id: setup
       uses: ./.github/workflows/setup
       with:
         java-opts: ${{ env.JAVA_OPTS }}
@@ -26,11 +68,27 @@ jobs:
       if: inputs.project == ''
       run: ./run-tests.sh --fast
     - name: Verify project
-      if: inputs.project != ''
+      if: inputs.project != '' && steps.setup.outcome == 'success'
+      id: project
       env:
         PROJECT: ${{ inputs.project }}
-      run: ./run-one-test.sh stainless-dotty "$PROJECT"
+        CACHE_KEY_PREFIX: ${{ steps.fingerprint.outputs.key-prefix }}
+      run: |
+        # Stainless main can advance between the lookup and setup. Save under the revision actually built.
+        revision=$(git -C .local/stainless rev-parse HEAD)
+        ./run-one-test.sh stainless-dotty "$PROJECT"
+        printf '%s\n' "$revision" > "$VERIFICATION_RESULT"
+        echo "cache-key=$CACHE_KEY_PREFIX-$revision" >> "$GITHUB_OUTPUT"
+    - name: Save successful verification
+      if: steps.project.outcome == 'success' && steps.cached.outputs.cache-matched-key != steps.project.outputs.cache-key
+      continue-on-error: true
+      uses: actions/cache/save@v5
+      with:
+        path: ${{ env.VERIFICATION_RESULT }}
+        key: ${{ steps.project.outputs.cache-key }}
     - name: Clean up
       # Even after a failure, a timeout or a cancellation, so that jobs don't fill the runners' disk
       if: always()
-      run: rm -rf "${JAVA_OPTS_TMP_DIR:?}"
+      run: |
+        rm -f "$VERIFICATION_RESULT"
+        rm -rf "${JAVA_OPTS_TMP_DIR:?}"
