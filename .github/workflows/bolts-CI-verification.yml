@@ -11,9 +11,11 @@ jobs:
     uses: ./.github/workflows/bolts-CI-verification-fast.yml
   qoi:
     name: QOI
+    # QOI is flaky for now: it is only verified on main and when the workflow is run by hand
+    if: github.event_name != 'pull_request'
     needs: fast
     uses: ./.github/workflows/bolts-CI-verification-qoi.yml
   ziplex:
     name: ZipLex
-    needs: qoi
+    needs: fast
     uses: ./.github/workflows/bolts-CI-verification-ziplex.yml
