@@ -1,3 +1,3 @@
 #!/bin/bash
 
-stainless-dotty src/main/scala/terverak/**/*.scala "$@" $1
+stainless-dotty src/main/scala/terverak/**/*.scala "$@"

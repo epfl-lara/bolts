@@ -13,4 +13,4 @@ asn1jvm_Helper.scala \
 asn1jvm_Bitstream.scala \
 --config-file=stainless.conf \
 -Dparallel="$PARALLEL" \
-$1
+"$@"

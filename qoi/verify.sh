@@ -11,4 +11,4 @@ if [ "$1" = "--parallel" ]; then
   shift 2
 fi
 
-stainless-dotty verified/common.scala verified/encoder.scala verified/decoder.scala -J-Xms10G -J-Xss20M --config-file=stainless.conf -Dparallel="$PARALLEL" "$@" $1
+stainless-dotty verified/common.scala verified/encoder.scala verified/decoder.scala -J-Xms10G -J-Xss20M --config-file=stainless.conf -Dparallel="$PARALLEL" "$@"

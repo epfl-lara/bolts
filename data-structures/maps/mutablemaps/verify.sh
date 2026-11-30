@@ -12,4 +12,4 @@ stainless-dotty\
  ./src/main/scala/com/mutablemaps/map/MutableLongMap.scala\
  ./src/main/scala/com/mutablemaps/map/MutableHashMap.scala\
  ./src/main/scala/com/mutablemaps/map/MutableMapsInterface.scala\
-  --config-file=stainless.conf -Dparallel="$PARALLEL" $1
+  --config-file=stainless.conf -Dparallel="$PARALLEL" "$@"

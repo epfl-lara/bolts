@@ -8,4 +8,4 @@ fi
 
 stainless-dotty\
   BitArray.scala\
-  --config-file=stainless.conf -Dparallel="$PARALLEL" $1
+  --config-file=stainless.conf -Dparallel="$PARALLEL" "$@"

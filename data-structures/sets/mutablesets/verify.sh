@@ -14,4 +14,4 @@ stainless-dotty\
  ./src/main/scala/ch/epfl/map/MutableLongMap.scala\
  ./src/main/scala/ch/epfl/map/ListMap.scala\
  ./src/main/scala/ch/epfl/map/ListLongMap.scala\
-  --config-file=stainless.conf -Dparallel="$PARALLEL" --functions=MutableSet._,MutableMapInterface._ $1
+  --config-file=stainless.conf -Dparallel="$PARALLEL" --functions=MutableSet._,MutableMapInterface._ "$@"
