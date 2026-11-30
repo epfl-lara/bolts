@@ -6,4 +6,4 @@ stainless-dotty\
  ../data-structures/maps/mutablemaps/src/main/scala/ch/epfl/map/MutableLongMap.scala\
  ../data-structures/maps/mutablemaps/src/main/scala/ch/epfl/map/iMutableMaps.scala\
  --config-file=stainless.conf --functions=CachedFunction._\
-  $1
+  "$@"
