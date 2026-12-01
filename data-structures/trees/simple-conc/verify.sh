@@ -6,4 +6,4 @@ if [ "$1" = "--parallel" ]; then
   shift 2
 fi
 
-stainless-dotty BalanceConcArr.scala BalanceConc.scala SimpleConc.scala --config-file=stainless.conf -Dparallel="$PARALLEL" $1
+stainless-dotty BalanceConcArr.scala BalanceConc.scala SimpleConc.scala --config-file=stainless.conf -Dparallel="$PARALLEL" "$@"

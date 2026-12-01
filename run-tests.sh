@@ -7,23 +7,25 @@ mkdir -p $JAVA_OPTS_TMP_DIR
 
 STAINLESS="stainless-dotty"
 ADMIT_VCS=false
+FAST=false
 # First check whether the flag --admit-vcs is present
 if [[ "$1" = "--admit-vcs" ]]; then
   ADMIT_VCS=true
   shift # Remove the flag from the arguments
 fi
-# Add a --lite flag to run only a subset of the tests
-if [[ "$1" = "--lite" ]]; then
-  LITE=true
-  shift # Remove the flag from the arguments
+# --fast skips the two heavy projects, QOI and ZipLex, which the CI verifies in jobs of their own.
+# --lite is its former name, kept until the CI of Stainless passes --fast.
+if [[ "$1" = "--fast" || "$1" = "--lite" ]]; then
+  FAST=true
+  shift
 fi
 if [[ "$#" = 1 ]]; then
   STAINLESS="$1"
 fi
 
-if [ "$LITE" = true ]; then
-  echo "Running in lite mode, only a subset of the tests will be run."
-  TC_TESTS=`cat tctests_lite.txt`
+if [ "$FAST" = true ]; then
+  echo "Running the fast tests: all the projects but QOI and ZipLex."
+  TC_TESTS=$(awk '$1 != "qoi" && $1 != "lexers/regex/ziplex"' tctests.txt) || exit $?
 else
   TC_TESTS=`cat tctests.txt`
 fi

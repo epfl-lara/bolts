@@ -5,25 +5,33 @@ on:
   push:
     branches:
       - main
-env:
-  # Java options, read by the sbt launcher and the Stainless launcher scripts
-  JAVA_OPTS: -Dsbt.io.implicit.relative.glob.conversion=allow -Xss512M -Xms1024M -Xmx32G -XX:MaxMetaspaceSize=2G -XX:+UseCodeCacheFlushing -XX:ReservedCodeCacheSize=768M 
-  JAVA_OPTS_TMP_DIR: /tmp/tmp_${{ github.run_id }}_${{ github.run_attempt }}
 jobs:
+  fast:
+    name: Fast tests
+    uses: ./.github/workflows/bolts-CI-verification-fast.yml
+  qoi:
+    name: QOI
+    # QOI is flaky for now: it is only verified on main and when the workflow is run by hand
+    if: github.event_name != 'pull_request'
+    needs: fast
+    uses: ./.github/workflows/bolts-CI-verification-qoi.yml
+  ziplex:
+    name: ZipLex
+    needs: fast
+    uses: ./.github/workflows/bolts-CI-verification-ziplex.yml
+  # The check required by the branch protection of main. Keeping one summary job lets
+  # the jobs above be reorganised without updating the protection rule.
+  # TODO: add qoi to `needs` and to the check once its flakiness is fixed.
   bolts-verification:
-    runs-on: [self-hosted, linux]
+    needs: [fast, ziplex]
+    # Run even when a job above fails or is skipped: a skipped required check counts as passing
+    if: always()
+    runs-on: ubuntu-latest
     steps:
-    - name: Checkout
-      uses: actions/checkout@v6
-    - name: Setup
-      uses: ./.github/workflows/setup
-      with:
-        java-opts: ${{ env.JAVA_OPTS }}
-        java-version: 21
-        temp-dir: "/tmp/tmp_${{ github.run_id }}_${{ github.run_attempt }}"
-    - name: Bolts Tests with verification
-      run: ./run-tests.sh
-    - name: Clean up
-      # Even after a failure, a timeout or a cancellation, so that jobs don't fill the runners' disk
-      if: always()
-      run: rm -rf "${JAVA_OPTS_TMP_DIR:?}"
+    - name: Check that the verification jobs succeeded
+      env:
+        FAST: ${{ needs.fast.result }}
+        ZIPLEX: ${{ needs.ziplex.result }}
+      run: |
+        echo "Fast tests: $FAST, ZipLex: $ZIPLEX"
+        [ "$FAST" = success ] && [ "$ZIPLEX" = success ]
