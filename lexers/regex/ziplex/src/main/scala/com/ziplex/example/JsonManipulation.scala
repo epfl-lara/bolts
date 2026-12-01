@@ -188,7 +188,7 @@ object JsonManipulationExample:
       else 
         val t = obj.tokens(from)
         t.value match {
-          case StringLiteralValue(s) if s == seqFromList(List('"', 'i', 'd', '"')) =>
+          case StringLiteralValue(s) if s == List('"', 'i', 'd', '"') =>
             rec(from + 1, true)
           case IntegerValue(i, _) if returnNextInt =>
             i
