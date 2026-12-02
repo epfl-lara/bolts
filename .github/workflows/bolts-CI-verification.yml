@@ -1,0 +1,37 @@
+name: Bolts CI Verification
+on:
+  pull_request:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+jobs:
+  fast:
+    name: Fast tests
+    uses: ./.github/workflows/bolts-CI-verification-fast.yml
+  qoi:
+    name: QOI
+    # QOI is flaky for now: it is only verified on main and when the workflow is run by hand
+    if: github.event_name != 'pull_request'
+    needs: fast
+    uses: ./.github/workflows/bolts-CI-verification-qoi.yml
+  ziplex:
+    name: ZipLex
+    needs: fast
+    uses: ./.github/workflows/bolts-CI-verification-ziplex.yml
+  # The check required by the branch protection of main. Keeping one summary job lets
+  # the jobs above be reorganised without updating the protection rule.
+  # TODO: add qoi to `needs` and to the check once its flakiness is fixed.
+  bolts-verification:
+    needs: [fast, ziplex]
+    # Run even when a job above fails or is skipped: a skipped required check counts as passing
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+    - name: Check that the verification jobs succeeded
+      env:
+        FAST: ${{ needs.fast.result }}
+        ZIPLEX: ${{ needs.ziplex.result }}
+      run: |
+        echo "Fast tests: $FAST, ZipLex: $ZIPLEX"
+        [ "$FAST" = success ] && [ "$ZIPLEX" = success ]

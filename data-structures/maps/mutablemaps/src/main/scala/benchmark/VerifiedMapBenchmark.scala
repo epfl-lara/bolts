@@ -1,184 +1,19 @@
-package benchmark
+package benchmark.maps
 
 import java.util.concurrent.TimeUnit
 import org.openjdk.jmh.annotations.*
+import org.openjdk.jmh.infra.Blackhole
 import scala.collection.mutable.LongMap
 import scala.collection.mutable.HashMap
 import scala.util.Random
-import ch.epfl.map.MutableLongMap
-import ch.epfl.map.MutableLongMapOpti
-import ch.epfl.map.ListLongMap
+import com.mutablemaps.map.MutableLongMap
+import com.mutablemaps.map.MutableLongMapOpti
+import com.mutablemaps.map.ListLongMap
 import stainless.collection.{List => StainlessList}
 import scala.collection.immutable
-import ch.epfl.map.MutableLongMapOpti.LongMapOpti
-import benchmark.BenchmarkUtil.getHashMapEmptyBuffer
-import ch.epfl.map.EfficientFill
-
-@State(Scope.Benchmark)
-class ArrayFillBenchmark {
-  import EfficientFill.*
-  import MutableLongMap.ValueCell
-  import MutableLongMap.EmptyCell
-  import MutableLongMap.ValueCellFull
-  @Param(
-    Array(
-      "2", 
-      "4", 
-      "8", 
-      "16", 
-      "32", 
-      "64", 
-      "128", 
-      "256", 
-      "512", 
-      "1024", 
-      "2048", 
-      "4096", 
-      "8192", 
-      "16384", 
-      "32768", 
-      "65536", 
-      "131072", 
-      "262144", 
-      "524288", 
-      "1048576", 
-      "2097152", 
-      "4194304", 
-      "8388608", 
-      "16777216", 
-      "33554432"
-    )
-  )
-  var size: String = _
-
-  @Benchmark
-  @BenchmarkMode(Array(Mode.AverageTime))
-  @OutputTimeUnit(TimeUnit.MICROSECONDS)
-  def fillLong_ArrayFill(): Unit = {
-    val a = Array.fill(size.toInt)(0L)
-    val x = a(0) + 1L
-  }
-
-  @Benchmark
-  @BenchmarkMode(Array(Mode.AverageTime))
-  @OutputTimeUnit(TimeUnit.MICROSECONDS)
-  def fillLong_EfficientFill(): Unit = {
-    val a = fillByValueLong(size.toInt)(0L)
-    val x = a(0) + 1L
-  }
-
-  @Benchmark
-  @BenchmarkMode(Array(Mode.AverageTime))
-  @OutputTimeUnit(TimeUnit.MICROSECONDS)
-  def fillLong_Constructor(): Unit = {
-    val a = new Array[Long](size.toInt)
-    val x = a(0) + 1L
-  }
-
-  @Benchmark
-  @BenchmarkMode(Array(Mode.AverageTime))
-  @OutputTimeUnit(TimeUnit.MICROSECONDS)
-  def fillValueCell_ArrayFill(): Unit = {
-    val a = Array.fill(size.toInt)(EmptyCell[Long]())
-    val x = a(0).get(0L) + 1L
-  }
-
-  @Benchmark
-  @BenchmarkMode(Array(Mode.AverageTime))
-  @OutputTimeUnit(TimeUnit.MICROSECONDS)
-  def fillValueCell_EfficientFill(): Unit = {
-    val a = fillByValueValueCell(size.toInt)(EmptyCell[Long]())
-    val x = a(0).get(0L) + 1L
-  }
-
-  @Benchmark
-  @BenchmarkMode(Array(Mode.AverageTime))
-  @OutputTimeUnit(TimeUnit.MICROSECONDS)
-  def fillValueCell_Constructor(): Unit = {
-    val a = new Array[ValueCell[Long]](size.toInt)
-    if(a(0) == null){
-      val x = 1L
-    }
-  }
-}
-
-@State(Scope.Benchmark)
-class LongListMapBenchmark {
-  import BenchmarkUtilListMap.*
-  import BenchmarkUtil.*
-  // ------------------------------------------------ CREATE + UPDATE + LOOKUPS --------------------------------------------------------------------
-  @Param(Array("1", "2", "3", "4", "5", "6", "7", "8", "9"))
-  var n: String = _
-
-  @Benchmark
-  @BenchmarkMode(Array(Mode.AverageTime))
-  @OutputTimeUnit(TimeUnit.MICROSECONDS)
-  def createUpdateLookup_Verified(): Unit = {
-    val mutableMap = getVerifiedMapEmptyBuffer(16)
-    val pairs = getSmallKeyValuePairsList(n)
-    for (k, v) <- pairs do mutableMap.update(k, v)
-    end for
-
-    for (k, _) <- pairs do mutableMap(k)
-    end for
-  }
-
-  @Benchmark
-  @BenchmarkMode(Array(Mode.AverageTime))
-  @OutputTimeUnit(TimeUnit.MICROSECONDS)
-  def createUpdateLookup_Original(): Unit = {
-    val mutableMap = getOriginalMapEmptyBuffer(16)
-    val pairs = getSmallKeyValuePairsList(n)
-    for (k, v) <- pairs do mutableMap.update(k, v)
-    end for
-
-    for (k, _) <- pairs do mutableMap(k)
-    end for
-  }
-
-  @Benchmark
-  @BenchmarkMode(Array(Mode.AverageTime))
-  @OutputTimeUnit(TimeUnit.MICROSECONDS)
-  def createUpdateLookup_ListMap(): Unit = {
-    var listMap = emptyListMap
-    val pairs = getSmallKeyValuePairsList(n)
-    for (k, v) <- pairs do listMap = listMap + (k, v)
-    end for
-
-    for (k, _) <- pairs do listMap(k)
-    end for
-  }
-
-  // ------------------------------------------------ LOOKUPS --------------------------------------------------------------------
-
-  @Benchmark
-  @BenchmarkMode(Array(Mode.AverageTime))
-  @OutputTimeUnit(TimeUnit.MICROSECONDS)
-  def lookup_Verified(): Unit = {
-    val mutableMap = getVerifiedMapFilledWith2toNValues(n)
-    for (k, _) <- getSmallKeyValuePairsList(n) do mutableMap(k)
-    end for
-  }
-
-  @Benchmark
-  @BenchmarkMode(Array(Mode.AverageTime))
-  @OutputTimeUnit(TimeUnit.MICROSECONDS)
-  def lookup_Original(): Unit = {
-    val mutableMap = getOriginalMapFilledWith2toNValues(n)
-    for (k, _) <- getSmallKeyValuePairsList(n) do mutableMap(k)
-    end for
-  }
-
-  @Benchmark
-  @BenchmarkMode(Array(Mode.AverageTime))
-  @OutputTimeUnit(TimeUnit.MICROSECONDS)
-  def lookup_ListMap(): Unit = {
-    val listMap = getListMapFilledWith2toNValues(n)
-    for (k, _) <- getSmallKeyValuePairsList(n) do listMap(k)
-    end for
-  }
-
-}
+import com.mutablemaps.map.MutableLongMapOpti.LongMapOpti
+// import benchmark.maps.BenchmarkUtil.getHashMapEmptyBuffer
+import com.mutablemaps.map.EfficientFill
 
 @State(Scope.Benchmark)
 class MutableLongMapBenchmark {
@@ -221,214 +56,190 @@ class MutableLongMapBenchmark {
       "65536"
     )
   )
-  var nKeys: String = _
+  var nKeys: String = scala.compiletime.uninitialized
 
   // ------------------------------------------------ RETRIEVE N KEYS FROM 2^^15 MAP ---------------------------------------------------
 
   @Benchmark
   @BenchmarkMode(Array(Mode.AverageTime))
   @OutputTimeUnit(TimeUnit.MICROSECONDS)
-  def lookupN_Verified(): Unit = {
+  def lookupN_Verified(bh: Blackhole): Unit = {
     val m: MutableLongMap.LongMap[Long] = verifiedMapFilledWith2to15Values
     var i = 0
     val n = nKeys.toInt
-    var acc: Long = 1
     while (i < n) do
-      acc *= m(randomArrayOfKeysSize2to16(i))
+      bh.consume(m(randomArrayOfKeysSize2to16(i)))
       i += 1
     end while
-    val temp = acc * 5
   }
 
   @Benchmark
   @BenchmarkMode(Array(Mode.AverageTime))
   @OutputTimeUnit(TimeUnit.MICROSECONDS)
-  def lookupN_Original(): Unit = {
+  def lookupN_Original(bh: Blackhole): Unit = {
     val m: LongMap[Long] = originalMapFilledWith2to15Values
     var i = 0
     val n = nKeys.toInt
-    var acc: Long = 1
     while (i < n) do
-      acc *= m(randomArrayOfKeysSize2to16(i))
+      bh.consume(m(randomArrayOfKeysSize2to16(i)))
       i += 1
     end while
-    val temp = acc * 5
   }
 
   @Benchmark
   @BenchmarkMode(Array(Mode.AverageTime))
   @OutputTimeUnit(TimeUnit.MICROSECONDS)
-  def lookupN_Opti(): Unit = {
+  def lookupN_Opti(bh: Blackhole): Unit = {
     val m: MutableLongMapOpti.LongMapOpti[Long] = verifiedOptiMapFilledWith2to15Values
     var i = 0
     val n = nKeys.toInt
-    var acc: Long = 1
     while (i < n) do
-      acc *= m(randomArrayOfKeysSize2to16(i))
+      bh.consume(m(randomArrayOfKeysSize2to16(i)))
       i += 1
     end while
-    val temp = acc * 5
   }
 
   @Benchmark
   @BenchmarkMode(Array(Mode.AverageTime))
   @OutputTimeUnit(TimeUnit.MICROSECONDS)
-  def lookupN_HashMap(): Unit = {
+  def lookupN_HashMap(bh: Blackhole): Unit = {
     val m: HashMap[Long, Long] = hashMapFilledWith2to15Values
     var i = 0
     val n = nKeys.toInt
-    var acc: Long = 1
     while (i < n) do
-      acc *= m(randomArrayOfKeysSize2to16(i))
+      bh.consume(m(randomArrayOfKeysSize2to16(i)))
       i += 1
     end while
-    val temp = acc * 5
   }
 
   // ------------------------------------------------ UPDATE 2^^15 KEYS THEN LOOKUPS IN MAPS WITH 16 INITIAL BUFFER ----------------------------------------------------------
   @Benchmark
   @BenchmarkMode(Array(Mode.AverageTime))
   @OutputTimeUnit(TimeUnit.MICROSECONDS)
-  def createUpdateLookup_16Buffer_Verified(): Unit = {
+  def createUpdateLookup_16Buffer_Verified(bh: Blackhole): Unit = {
     val m: MutableLongMap.LongMap[Long] = getVerifiedMapEmptyBuffer(16)
     for (k, v) <- random2to15Pairs do m.update(k, v)
     end for
 
     var i = 0
     val n = nKeys.toInt
-    var acc: Long = 1
     while (i < n) do
-      acc *= m(randomArrayOfKeysSize2to16(i))
+      bh.consume(m(randomArrayOfKeysSize2to16(i)))
       i += 1
     end while
-    val temp = acc * 5
   }
 
   @Benchmark
   @BenchmarkMode(Array(Mode.AverageTime))
   @OutputTimeUnit(TimeUnit.MICROSECONDS)
-  def createUpdateLookup_16Buffer_Original(): Unit = {
+  def createUpdateLookup_16Buffer_Original(bh: Blackhole): Unit = {
     val m: LongMap[Long] = getOriginalMapEmptyBuffer(16)
     for (k, v) <- random2to15Pairs do m.update(k, v)
     end for
 
     var i = 0
     val n = nKeys.toInt
-    var acc: Long = 1
     while (i < n) do
-      acc *= m(randomArrayOfKeysSize2to16(i))
+      bh.consume(m(randomArrayOfKeysSize2to16(i)))
       i += 1
     end while
-    val temp = acc * 5
   }
 
   @Benchmark
   @BenchmarkMode(Array(Mode.AverageTime))
   @OutputTimeUnit(TimeUnit.MICROSECONDS)
-  def createUpdateLookup_16Buffer_Opti(): Unit = {
+  def createUpdateLookup_16Buffer_Opti(bh: Blackhole): Unit = {
     val m: LongMapOpti[Long] = getVerifiedOptiMapEmptyBuffer(16)
     for (k, v) <- random2to15Pairs do m.update(k, v)
     end for
 
     var i = 0
     val n = nKeys.toInt
-    var acc: Long = 1
     while (i < n) do
-      acc *= m(randomArrayOfKeysSize2to16(i))
+      bh.consume(m(randomArrayOfKeysSize2to16(i)))
       i += 1
     end while
-    val temp = acc * 5
   }
 
   @Benchmark
   @BenchmarkMode(Array(Mode.AverageTime))
   @OutputTimeUnit(TimeUnit.MICROSECONDS)
-  def createUpdateLookup_16Buffer_HashMap(): Unit = {
+  def createUpdateLookup_16Buffer_HashMap(bh: Blackhole): Unit = {
     val m: HashMap[Long, Long] = getHashMapEmptyBuffer(16)
     for (k, v) <- random2to15Pairs do m.update(k, v)
     end for
 
     var i = 0
     val n = nKeys.toInt
-    var acc: Long = 1
     while (i < n) do
-      acc *= m(randomArrayOfKeysSize2to16(i))
+      bh.consume(m(randomArrayOfKeysSize2to16(i)))
       i += 1
     end while
-    val temp = acc * 5
   }
 
   // ------------------------------------------------ UPDATE 2^^15 KEYS THEN LOOKUPS IN MAPS WITH 2^^17 INITIAL BUFFER ----------------------------------------------------------
   @Benchmark
   @BenchmarkMode(Array(Mode.AverageTime))
   @OutputTimeUnit(TimeUnit.MICROSECONDS)
-  def createUpdateLookup_2to17Buffer_Verified(): Unit = {
+  def createUpdateLookup_2to17Buffer_Verified(bh: Blackhole): Unit = {
     val m: MutableLongMap.LongMap[Long] = getVerifiedMapEmptyBuffer(Math.pow(2, 17).toInt)
     for (k, v) <- random2to15Pairs do m.update(k, v)
     end for
 
     var i = 0
     val n = nKeys.toInt
-    var acc: Long = 1
     while (i < n) do
-      acc *= m(randomArrayOfKeysSize2to16(i))
+      bh.consume(m(randomArrayOfKeysSize2to16(i)))
       i += 1
     end while
-    val temp = acc * 5
   }
 
   @Benchmark
   @BenchmarkMode(Array(Mode.AverageTime))
   @OutputTimeUnit(TimeUnit.MICROSECONDS)
-  def createUpdateLookup_2to17Buffer_Original(): Unit = {
+  def createUpdateLookup_2to17Buffer_Original(bh: Blackhole): Unit = {
     val m: LongMap[Long] = getOriginalMapEmptyBuffer(Math.pow(2, 17).toInt)
     for (k, v) <- random2to15Pairs do m.update(k, v)
     end for
 
     var i = 0
     val n = nKeys.toInt
-    var acc: Long = 1
     while (i < n) do
-      acc *= m(randomArrayOfKeysSize2to16(i))
+      bh.consume(m(randomArrayOfKeysSize2to16(i)))
       i += 1
     end while
-    val temp = acc * 5
   }
 
   @Benchmark
   @BenchmarkMode(Array(Mode.AverageTime))
   @OutputTimeUnit(TimeUnit.MICROSECONDS)
-  def createUpdateLookup_2to17Buffer_Opti(): Unit = {
+  def createUpdateLookup_2to17Buffer_Opti(bh: Blackhole): Unit = {
     val m: MutableLongMapOpti.LongMapOpti[Long] = getVerifiedOptiMapEmptyBuffer(Math.pow(2, 17).toInt)
     for (k, v) <- random2to15Pairs do m.update(k, v)
     end for
 
     var i = 0
     val n = nKeys.toInt
-    var acc: Long = 1
     while (i < n) do
-      acc *= m(randomArrayOfKeysSize2to16(i))
+      bh.consume(m(randomArrayOfKeysSize2to16(i)))
       i += 1
     end while
-    val temp = acc * 5
   }
 
   @Benchmark
   @BenchmarkMode(Array(Mode.AverageTime))
   @OutputTimeUnit(TimeUnit.MICROSECONDS)
-  def createUpdateLookup_2to17Buffer_HashMap(): Unit = {
+  def createUpdateLookup_2to17Buffer_HashMap(bh: Blackhole): Unit = {
     val m: HashMap[Long, Long] = getHashMapEmptyBuffer(Math.pow(2, 17).toInt)
     for (k, v) <- random2to15Pairs do m.update(k, v)
     end for
 
     var i = 0
     val n = nKeys.toInt
-    var acc: Long = 1
     while (i < n) do
-      acc *= m(randomArrayOfKeysSize2to16(i))
+      bh.consume(m(randomArrayOfKeysSize2to16(i)))
       i += 1
     end while
-    val temp = acc * 5
   }
 
   // ------------------------------------------------ UPDATE 2^^15 KEYS THEN REMOVE 2^^14 + 8192 THEN UPDATE AGAIN THEN LOOKUPS ----------------------------------------------------------
@@ -436,7 +247,7 @@ class MutableLongMapBenchmark {
   @Benchmark
   @BenchmarkMode(Array(Mode.AverageTime))
   @OutputTimeUnit(TimeUnit.MICROSECONDS)
-  def createUpdateRemoveUpdateLookup_16Buffer_Verified(): Unit = {
+  def createUpdateRemoveUpdateLookup_16Buffer_Verified(bh: Blackhole): Unit = {
     val m: MutableLongMap.LongMap[Long] = getVerifiedMapEmptyBuffer(Math.pow(2, 17).toInt)
     for (k, v) <- random2to15Pairs do m.update(k, v)
     end for
@@ -453,18 +264,16 @@ class MutableLongMapBenchmark {
 
     var i = 0
     val n = nKeys.toInt
-    var acc: Long = 1
     while (i < n) do
-      acc *= m(randomArrayOfKeysSize2to16(i))
+      bh.consume(m(randomArrayOfKeysSize2to16(i)))
       i += 1
     end while
-    val temp = acc * 5
   }
 
   @Benchmark
   @BenchmarkMode(Array(Mode.AverageTime))
   @OutputTimeUnit(TimeUnit.MICROSECONDS)
-  def createUpdateRemoveUpdateLookup_16Buffer_Original(): Unit = {
+  def createUpdateRemoveUpdateLookup_16Buffer_Original(bh: Blackhole): Unit = {
     val m: LongMap[Long] = getOriginalMapEmptyBuffer(Math.pow(2, 17).toInt)
     for (k, v) <- random2to15Pairs do m.update(k, v)
     end for
@@ -481,18 +290,16 @@ class MutableLongMapBenchmark {
 
     var i = 0
     val n = nKeys.toInt
-    var acc: Long = 1
     while (i < n) do
-      acc *= m(randomArrayOfKeysSize2to16(i))
+      bh.consume(m(randomArrayOfKeysSize2to16(i)))
       i += 1
     end while
-    val temp = acc * 5
   }
 
   @Benchmark
   @BenchmarkMode(Array(Mode.AverageTime))
   @OutputTimeUnit(TimeUnit.MICROSECONDS)
-  def createUpdateRemoveUpdateLookup_16Buffer_Opti(): Unit = {
+  def createUpdateRemoveUpdateLookup_16Buffer_Opti(bh: Blackhole): Unit = {
     val m: MutableLongMapOpti.LongMapOpti[Long] = getVerifiedOptiMapEmptyBuffer(Math.pow(2, 17).toInt)
     for (k, v) <- random2to15Pairs do m.update(k, v)
     end for
@@ -509,19 +316,17 @@ class MutableLongMapBenchmark {
 
     var i = 0
     val n = nKeys.toInt
-    var acc: Long = 1
     while (i < n) do
-      acc *= m(randomArrayOfKeysSize2to16(i))
+      bh.consume(m(randomArrayOfKeysSize2to16(i)))
       i += 1
     end while
-    val temp = acc * 5
 
   }
 
   @Benchmark
   @BenchmarkMode(Array(Mode.AverageTime))
   @OutputTimeUnit(TimeUnit.MICROSECONDS)
-  def createUpdateRemoveUpdateLookup_16Buffer_HashMap(): Unit = {
+  def createUpdateRemoveUpdateLookup_16Buffer_HashMap(bh: Blackhole): Unit = {
     val m: HashMap[Long, Long] = getHashMapEmptyBuffer(Math.pow(2, 17).toInt)
     for (k, v) <- random2to15Pairs do m.update(k, v)
     end for
@@ -538,12 +343,10 @@ class MutableLongMapBenchmark {
 
     var i = 0
     val n = nKeys.toInt
-    var acc: Long = 1
     while (i < n) do
-      acc *= m(randomArrayOfKeysSize2to16(i))
+      bh.consume(m(randomArrayOfKeysSize2to16(i)))
       i += 1
     end while
-    val temp = acc * 5
 
   }
 
@@ -552,6 +355,7 @@ class MutableLongMapBenchmark {
 @State(Scope.Benchmark)
 class MutableLongMapBenchmarkBig {
   import BenchmarkUtilBig.*
+  import BenchmarkUtil.getHashMapEmptyBuffer
 
   @Param(
     Array(
@@ -590,215 +394,191 @@ class MutableLongMapBenchmarkBig {
       "8388608"
     )
   )
-  var nKeys: String = _
+  var nKeys: String = scala.compiletime.uninitialized
 
   // ------------------------------------------------ RETRIEVE N KEYS FROM 2^^22 MAP ---------------------------------------------------
 
   @Benchmark
   @BenchmarkMode(Array(Mode.AverageTime))
   @OutputTimeUnit(TimeUnit.MICROSECONDS)
-  def lookupN_Verified(): Unit = {
+  def lookupN_Verified(bh: Blackhole): Unit = {
     val m: MutableLongMap.LongMap[Long] = verifiedMapFilledWith2to22Values
     var i = 0
     val n = nKeys.toInt
-    var acc: Long = 1
     while (i < n) do
-      acc *= m(randomArrayOfKeysSize2to23(i))
+      bh.consume(m(randomArrayOfKeysSize2to23(i)))
       i += 1
     end while
-    val temp = acc * 5
 
   }
 
   @Benchmark
   @BenchmarkMode(Array(Mode.AverageTime))
   @OutputTimeUnit(TimeUnit.MICROSECONDS)
-  def lookupN_Original(): Unit = {
+  def lookupN_Original(bh: Blackhole): Unit = {
     val m: LongMap[Long] = originalMapFilledWith2to22Values
     var i = 0
     val n = nKeys.toInt
-    var acc: Long = 1
     while (i < n) do
-      acc *= m(randomArrayOfKeysSize2to23(i))
+      bh.consume(m(randomArrayOfKeysSize2to23(i)))
       i += 1
     end while
-    val temp = acc * 5
   }
 
   @Benchmark
   @BenchmarkMode(Array(Mode.AverageTime))
   @OutputTimeUnit(TimeUnit.MICROSECONDS)
-  def lookupN_Opti(): Unit = {
+  def lookupN_Opti(bh: Blackhole): Unit = {
     val m: MutableLongMapOpti.LongMapOpti[Long] = verifiedOptiMapFilledWith2to22Values
     var i = 0
     val n = nKeys.toInt
-    var acc: Long = 1
     while (i < n) do
-      acc *= m(randomArrayOfKeysSize2to23(i))
+      bh.consume(m(randomArrayOfKeysSize2to23(i)))
       i += 1
     end while
-    val temp = acc * 5
   }
 
   @Benchmark
   @BenchmarkMode(Array(Mode.AverageTime))
   @OutputTimeUnit(TimeUnit.MICROSECONDS)
-  def lookupN_HashMap(): Unit = {
+  def lookupN_HashMap(bh: Blackhole): Unit = {
     val m: HashMap[Long, Long] = hashMapFilledWith2to22Values
     var i = 0
     val n = nKeys.toInt
-    var acc: Long = 1
     while (i < n) do
-      acc *= m(randomArrayOfKeysSize2to23(i))
+      bh.consume(m(randomArrayOfKeysSize2to23(i)))
       i += 1
     end while
-    val temp = acc * 5
   }
 
   // ------------------------------------------------ UPDATE 2^^22 KEYS THEN LOOKUPS IN MAPS WITH 16 INITIAL BUFFER ----------------------------------------------------------
   @Benchmark
   @BenchmarkMode(Array(Mode.AverageTime))
   @OutputTimeUnit(TimeUnit.MICROSECONDS)
-  def createUpdateLookup_16Buffer_Verified(): Unit = {
+  def createUpdateLookup_16Buffer_Verified(bh: Blackhole): Unit = {
     val m: MutableLongMap.LongMap[Long] = getVerifiedMapEmptyBuffer(16)
     for (k, v) <- random2to22Pairs do m.update(k, v)
     end for
 
     var i = 0
     val n = nKeys.toInt
-    var acc: Long = 1
     while (i < n) do
-      acc *= m(randomArrayOfKeysSize2to23(i))
+      bh.consume(m(randomArrayOfKeysSize2to23(i)))
       i += 1
     end while
-    val temp = acc * 5
   }
 
   @Benchmark
   @BenchmarkMode(Array(Mode.AverageTime))
   @OutputTimeUnit(TimeUnit.MICROSECONDS)
-  def createUpdateLookup_16Buffer_Original(): Unit = {
+  def createUpdateLookup_16Buffer_Original(bh: Blackhole): Unit = {
     val m: LongMap[Long] = getOriginalMapEmptyBuffer(16)
     for (k, v) <- random2to22Pairs do m.update(k, v)
     end for
 
     var i = 0
     val n = nKeys.toInt
-    var acc: Long = 1
     while (i < n) do
-      acc *= m(randomArrayOfKeysSize2to23(i))
+      bh.consume(m(randomArrayOfKeysSize2to23(i)))
       i += 1
     end while
-    val temp = acc * 5
   }
 
   @Benchmark
   @BenchmarkMode(Array(Mode.AverageTime))
   @OutputTimeUnit(TimeUnit.MICROSECONDS)
-  def createUpdateLookup_16Buffer_Opti(): Unit = {
+  def createUpdateLookup_16Buffer_Opti(bh: Blackhole): Unit = {
     val m: LongMapOpti[Long] = getVerifiedOptiMapEmptyBuffer(16)
     for (k, v) <- random2to22Pairs do m.update(k, v)
     end for
 
     var i = 0
     val n = nKeys.toInt
-    var acc: Long = 1
     while (i < n) do
-      acc *= m(randomArrayOfKeysSize2to23(i))
+      bh.consume(m(randomArrayOfKeysSize2to23(i)))
       i += 1
     end while
-    val temp = acc * 5
   }
 
   @Benchmark
   @BenchmarkMode(Array(Mode.AverageTime))
   @OutputTimeUnit(TimeUnit.MICROSECONDS)
-  def createUpdateLookup_16Buffer_HashMap(): Unit = {
+  def createUpdateLookup_16Buffer_HashMap(bh: Blackhole): Unit = {
     val m: HashMap[Long, Long] = getHashMapEmptyBuffer(16)
     for (k, v) <- random2to22Pairs do m.update(k, v)
     end for
 
     var i = 0
     val n = nKeys.toInt
-    var acc: Long = 1
     while (i < n) do
-      acc *= m(randomArrayOfKeysSize2to23(i))
+      bh.consume(m(randomArrayOfKeysSize2to23(i)))
       i += 1
     end while
-    val temp = acc * 5
   }
 
   // ------------------------------------------------ UPDATE 2^^22 KEYS THEN LOOKUPS IN MAPS WITH 2^^23 INITIAL BUFFER ----------------------------------------------------------
   @Benchmark
   @BenchmarkMode(Array(Mode.AverageTime))
   @OutputTimeUnit(TimeUnit.MICROSECONDS)
-  def createUpdateLookup_2to17Buffer_Verified(): Unit = {
+  def createUpdateLookup_2to17Buffer_Verified(bh: Blackhole): Unit = {
     val m: MutableLongMap.LongMap[Long] = getVerifiedMapEmptyBuffer(Math.pow(2, 23).toInt)
     for (k, v) <- random2to22Pairs do m.update(k, v)
     end for
 
     var i = 0
     val n = nKeys.toInt
-    var acc: Long = 1
     while (i < n) do
-      acc *= m(randomArrayOfKeysSize2to23(i))
+      bh.consume(m(randomArrayOfKeysSize2to23(i)))
       i += 1
     end while
-    val temp = acc * 5
   }
 
   @Benchmark
   @BenchmarkMode(Array(Mode.AverageTime))
   @OutputTimeUnit(TimeUnit.MICROSECONDS)
-  def createUpdateLookup_2to17Buffer_Original(): Unit = {
+  def createUpdateLookup_2to17Buffer_Original(bh: Blackhole): Unit = {
     val m: LongMap[Long] = getOriginalMapEmptyBuffer(Math.pow(2, 23).toInt)
     for (k, v) <- random2to22Pairs do m.update(k, v)
     end for
 
     var i = 0
     val n = nKeys.toInt
-    var acc: Long = 1
     while (i < n) do
-      acc *= m(randomArrayOfKeysSize2to23(i))
+      bh.consume(m(randomArrayOfKeysSize2to23(i)))
       i += 1
     end while
-    val temp = acc * 5
   }
 
   @Benchmark
   @BenchmarkMode(Array(Mode.AverageTime))
   @OutputTimeUnit(TimeUnit.MICROSECONDS)
-  def createUpdateLookup_2to17Buffer_Opti(): Unit = {
+  def createUpdateLookup_2to17Buffer_Opti(bh: Blackhole): Unit = {
     val m: MutableLongMapOpti.LongMapOpti[Long] = getVerifiedOptiMapEmptyBuffer(Math.pow(2, 23).toInt)
     for (k, v) <- random2to22Pairs do m.update(k, v)
     end for
 
     var i = 0
     val n = nKeys.toInt
-    var acc: Long = 1
     while (i < n) do
-      acc *= m(randomArrayOfKeysSize2to23(i))
+      bh.consume(m(randomArrayOfKeysSize2to23(i)))
       i += 1
     end while
-    val temp = acc * 5
   }
 
   @Benchmark
   @BenchmarkMode(Array(Mode.AverageTime))
   @OutputTimeUnit(TimeUnit.MICROSECONDS)
-  def createUpdateLookup_2to17Buffer_HashMap(): Unit = {
+  def createUpdateLookup_2to17Buffer_HashMap(bh: Blackhole): Unit = {
     val m: HashMap[Long, Long] = getHashMapEmptyBuffer(Math.pow(2, 23).toInt)
     for (k, v) <- random2to22Pairs do m.update(k, v)
     end for
 
     var i = 0
     val n = nKeys.toInt
-    var acc: Long = 1
     while (i < n) do
-      acc *= m(randomArrayOfKeysSize2to23(i))
+      bh.consume(m(randomArrayOfKeysSize2to23(i)))
       i += 1
     end while
-    val temp = acc * 5
   }
 
   // ------------------------------------------------ UPDATE 2^^22 KEYS THEN REMOVE 2097152 (=2^^21) THEN UPDATE AGAIN THEN LOOKUPS, BUFFER 16 ----------------------------------------------------------
@@ -806,7 +586,7 @@ class MutableLongMapBenchmarkBig {
   @Benchmark
   @BenchmarkMode(Array(Mode.AverageTime))
   @OutputTimeUnit(TimeUnit.MICROSECONDS)
-  def createUpdateRemoveUpdateLookup_16Buffer_Verified(): Unit = {
+  def createUpdateRemoveUpdateLookup_16Buffer_Verified(bh: Blackhole): Unit = {
     val m: MutableLongMap.LongMap[Long] = getVerifiedMapEmptyBuffer(16)
     for (k, v) <- random2to22Pairs do m.update(k, v)
     end for
@@ -823,18 +603,16 @@ class MutableLongMapBenchmarkBig {
 
     var i = 0
     val n = nKeys.toInt
-    var acc: Long = 1
     while (i < n) do
-      acc *= m(randomArrayOfKeysSize2to23(i))
+      bh.consume(m(randomArrayOfKeysSize2to23(i)))
       i += 1
     end while
-    val temp = acc * 5
   }
 
   @Benchmark
   @BenchmarkMode(Array(Mode.AverageTime))
   @OutputTimeUnit(TimeUnit.MICROSECONDS)
-  def createUpdateRemoveUpdateLookup_16Buffer_Original(): Unit = {
+  def createUpdateRemoveUpdateLookup_16Buffer_Original(bh: Blackhole): Unit = {
     val m: LongMap[Long] = getOriginalMapEmptyBuffer(16)
     for (k, v) <- random2to22Pairs do m.update(k, v)
     end for
@@ -851,18 +629,16 @@ class MutableLongMapBenchmarkBig {
 
     var i = 0
     val n = nKeys.toInt
-    var acc: Long = 1
     while (i < n) do
-      acc *= m(randomArrayOfKeysSize2to23(i))
+      bh.consume(m(randomArrayOfKeysSize2to23(i)))
       i += 1
     end while
-    val temp = acc * 5
   }
 
   @Benchmark
   @BenchmarkMode(Array(Mode.AverageTime))
   @OutputTimeUnit(TimeUnit.MICROSECONDS)
-  def createUpdateRemoveUpdateLookup_16Buffer_Opti(): Unit = {
+  def createUpdateRemoveUpdateLookup_16Buffer_Opti(bh: Blackhole): Unit = {
     val m: MutableLongMapOpti.LongMapOpti[Long] = getVerifiedOptiMapEmptyBuffer(16)
     for (k, v) <- random2to22Pairs do m.update(k, v)
     end for
@@ -879,18 +655,16 @@ class MutableLongMapBenchmarkBig {
 
     var i = 0
     val n = nKeys.toInt
-    var acc: Long = 1
     while (i < n) do
-      acc *= m(randomArrayOfKeysSize2to23(i))
+      bh.consume(m(randomArrayOfKeysSize2to23(i)))
       i += 1
     end while
-    val temp = acc * 5
   }
 
   @Benchmark
   @BenchmarkMode(Array(Mode.AverageTime))
   @OutputTimeUnit(TimeUnit.MICROSECONDS)
-  def createUpdateRemoveUpdateLookup_16Buffer_HashMap(): Unit = {
+  def createUpdateRemoveUpdateLookup_16Buffer_HashMap(bh: Blackhole): Unit = {
     val m: HashMap[Long, Long] = getHashMapEmptyBuffer(16)
     for (k, v) <- random2to22Pairs do m.update(k, v)
     end for
@@ -907,12 +681,10 @@ class MutableLongMapBenchmarkBig {
 
     var i = 0
     val n = nKeys.toInt
-    var acc: Long = 1
     while (i < n) do
-      acc *= m(randomArrayOfKeysSize2to23(i))
+      bh.consume(m(randomArrayOfKeysSize2to23(i)))
       i += 1
     end while
-    val temp = acc * 5
   }
 
 }
@@ -962,6 +734,7 @@ object BenchmarkUtil {
 }
 
 object BenchmarkUtilBig {
+  import BenchmarkUtil.getHashMapEmptyBuffer
   val seed = 0x0ddba11
   Random.setSeed(seed)
 
@@ -1007,6 +780,7 @@ object BenchmarkUtilBig {
 
 object BenchmarkUtilListMap {
   import BenchmarkUtil.*
+  import BenchmarkUtil.getHashMapEmptyBuffer
 
   val smallRandomKeyValuePairsList: Map[String, Array[(Long, Long)]] =
     (1 to 9)

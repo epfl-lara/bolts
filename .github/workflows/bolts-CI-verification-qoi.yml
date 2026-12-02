@@ -1,0 +1,16 @@
+name: Bolts CI Verification - QOI
+on:
+  workflow_call:
+    inputs:
+      reuse-result:
+        type: boolean
+        default: true
+  workflow_dispatch:
+
+jobs:
+  qoi:
+    uses: ./.github/workflows/bolts-CI-verification-run.yml
+    with:
+      project: qoi
+      source-dir: verified
+      reuse-result: ${{ inputs.reuse-result == true }}

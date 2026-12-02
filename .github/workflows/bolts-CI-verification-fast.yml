@@ -1,0 +1,8 @@
+name: Bolts CI Verification - Fast tests
+on:
+  workflow_call:
+  workflow_dispatch:
+
+jobs:
+  fast:
+    uses: ./.github/workflows/bolts-CI-verification-run.yml
