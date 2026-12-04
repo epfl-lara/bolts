@@ -71,6 +71,31 @@ object BitStream {
          0 <= res && res <= bufLength.toLong * 8L
    )
 
+   /** The bit index as a `BigInt`, to index the bits of the buffer. It is computed from the `BigInt`s of the
+     * indices, as the solvers fail to prove that converting the `Long` of `bitIndex` gives the same value.
+     */
+   @ghost @pure
+   def bitIndexBigInt(currentByte: Int, currentBit: Int): BigInt =
+      8 * BigInt(currentByte) + BigInt(currentBit)
+
+   /** Writing the bit at the index of `w1`, as `appendBit` does, gives a buffer that `w1` is a prefix of. */
+   @ghost @pure @opaque @inlineOnce
+   def lemmaUpdatedBitIsPrefix(w1: BitStream, w2: BitStream, b: Boolean): Unit = {
+      require(validate_offset_bit(w1.buf.length.toLong, w1.currentByte.toLong, w1.currentBit.toLong))
+      require(w1.buf.length == w2.buf.length)
+      require(bitIndex(w2.buf.length, w2.currentByte, w2.currentBit) == bitIndex(w1.buf.length, w1.currentByte, w1.currentBit) + 1)
+      require({
+         val ob = w1.buf(w1.currentByte)
+         val nb = if b then (ob | BitAccessMasks(w1.currentBit)).toByte else (ob & (~BitAccessMasks(w1.currentBit))).toByte
+         w2.buf.toList() == w1.buf.toList().updated(BigInt(w1.currentByte), nb)
+      })
+      val nb = w2.buf(w1.currentByte)
+      val i = bitIndexBigInt(w1.currentByte, w1.currentBit)
+      lemmaByteToBitsWithBit(w1.buf(w1.currentByte), w1.currentBit, b, nb)
+      lemmaBytesToBitsUpdated(w1.buf.toList(), BigInt(w1.currentByte), nb, w1.currentBit, b)
+      ListUtils.lemmaTakeIsPrefixOfUpdated(bytesToBits(w1.buf.toList()), i, b)
+   }.ensuring(_ => w1.isPrefixOf(w2))
+
    @ghost @pure
    def readerFrom(w: BitStream, newCurrentBit: Int, newCurrentBytes: Int): BitStream = {
       require(invariant(w.currentBit, w.currentByte, w.buf.length))
@@ -110,7 +135,7 @@ object BitStream {
       res._1.isPrefixOf(res._2) 
       && res._1.isPrefixOf(w1) 
       && res._2.isPrefixOf(w2)
-      && res._1 == res._2.withMovedBitIndex(BitStream.bitIndex(w1.buf.length, w1.currentByte, w1.currentBit) - BitStream.bitIndex(w2.buf.length, w2.currentByte, w2.currentBit))
+      && res._1.equals(res._2.withMovedBitIndex(BitStream.bitIndex(w1.buf.length, w1.currentByte, w1.currentBit) - BitStream.bitIndex(w2.buf.length, w2.currentByte, w2.currentBit)))
       )
 
    @ghost @pure @opaque @inlineOnce
@@ -158,7 +183,7 @@ object BitStream {
    }.ensuring(_ => BitStream.remainingBits(b.buf.length.toLong, b.currentByte.toLong, b.currentBit.toLong) == b.buf.length.toLong * NO_OF_BITS_IN_BYTE - BitStream.bitIndex(b.buf.length, b.currentByte, b.currentBit ))
 
    @ghost @pure @opaque @inlineOnce
-   def validateOffsetBytesContentIrrelevancyLemma(b1: BitStream, buf: Array[Byte], bytes: Int): Unit = {
+   def validateOffsetBytesContentIrrelevancyLemma(b1: BitStream, buf: LArray[Byte], bytes: Int): Unit = {
       require(b1.buf.length == buf.length)
       require(bytes >= 0)
       require( BitStream.validate_offset_bytes(b1.buf.length.toLong, b1.currentByte.toLong, b1.currentBit.toLong,bytes))
@@ -170,7 +195,7 @@ object BitStream {
    }
 
    @ghost @pure @opaque @inlineOnce
-   def validateOffsetBitsContentIrrelevancyLemma(b1: BitStream, buf: Array[Byte], bits: Long): Unit = {
+   def validateOffsetBitsContentIrrelevancyLemma(b1: BitStream, buf: LArray[Byte], bits: Long): Unit = {
       require(b1.buf.length == buf.length)
       require(bits >= 0)
       require(BitStream.validate_offset_bits(b1.buf.length.toLong, b1.currentByte.toLong, b1.currentBit.toLong, bits))
@@ -263,7 +288,7 @@ object BitStream {
       {
          ()
       }.ensuring { _ =>
-         vGot1 == vGot2 && bsFinal == bs2Final
+         vGot1 == vGot2 && bsFinal.equals(bs2Final)
       }
    }
 
@@ -284,7 +309,7 @@ object BitStream {
       {
          ()
       }.ensuring { _ =>
-         vGot1 == vGot2 && bsFinal == bs2Final
+         vGot1 == vGot2 && bsFinal.equals(bs2Final)
       }
    }
 
@@ -303,12 +328,12 @@ object BitStream {
       }.ensuring { _ =>
          vGot1 == ((readBit == expected) && vGot2)
          &&
-         (if(readBit == expected) then (bsFinal == bs2Final) else true)
+         (if(readBit == expected) then (bsFinal.equals(bs2Final)) else true)
       }
    }
 
    @ghost @pure @opaque @inlineOnce
-   def readByteArrayLoopArrayPrefixLemma(bs: BitStream, arr: Array[UByte], from: Int, to: Int): Unit = {
+   def readByteArrayLoopArrayPrefixLemma(bs: BitStream, arr: LArray[UByte], from: Int, to: Int): Unit = {
       require(0 <= from && from < to && to <= arr.length)
       require( BitStream.validate_offset_bytes(bs.buf.length.toLong, bs.currentByte.toLong, bs.currentBit.toLong,to - from))
       decreases(to - from)
@@ -379,18 +404,39 @@ object BitStream {
 }
 
 case class BitStream private [asn1scala](
-                       var buf: Array[Byte],
+                       var buf: LArray[Byte],
                        var currentByte: Int = 0, // marks the currentByte that gets accessed
                        var currentBit: Int = 0,  // marks the next bit that gets accessed
                     ) { // all BisStream instances satisfy the following:
    import BitStream.*
    require(BitStream.invariant(currentBit, currentByte, buf.length))
 
+   // TODO: use `==` on the fields once Stainless supports overriding `equals`
    @pure
+   override def equals(other: Any): Boolean = {
+      other match {
+         case that: BitStream =>
+            ghostExpr(LArray.lemmaEquals(buf, that.buf))
+            buf.equals(that.buf) && currentByte == that.currentByte && currentBit == that.currentBit
+         case _ => false
+      }
+   }.ensuring(res =>
+      other match {
+         case that: BitStream =>
+            res == (buf.toList() == that.buf.toList() && currentByte == that.currentByte && currentBit == that.currentBit)
+         case _ => !res
+      }
+   )
+
+   /** The bits of the buffer before `toBit`, the most significant bit of each byte first. */
+   @ghost @pure
+   def toListToBitIndex(toBit: BigInt): List[Boolean] = bytesToBits(buf.toList()).take(toBit)
+
+   @ghost @pure
    def isPrefixOf(b2: BitStream): Boolean = {
       buf.length == b2.buf.length &&
       BitStream.bitIndex(buf.length, currentByte, currentBit) <= BitStream.bitIndex(b2.buf.length, b2.currentByte, b2.currentBit ) &&
-      (buf.length != 0) ==> arrayBitRangesEq(buf, b2.buf, 0, BitStream.bitIndex(buf.length, currentByte, currentBit))
+      ListSpecs.isPrefix(toListToBitIndex(BitStream.bitIndexBigInt(currentByte, currentBit)), bytesToBits(b2.buf.toList()))
    }
 
    def resetBitIndex(): Unit = {
@@ -429,7 +475,7 @@ case class BitStream private [asn1scala](
    }.ensuring(_ => 
       BitStream.bitIndex(old(this).buf.length, old(this).currentByte, old(this).currentBit ) + diffInBits == BitStream.bitIndex(buf.length, currentByte, currentBit)
       && old(this).buf.length == buf.length
-      && old(this).buf == this.buf
+      && old(this).buf.equals(this.buf)
    )
 
    @ghost @pure
@@ -478,7 +524,7 @@ case class BitStream private [asn1scala](
    }
 
    @ghost @pure @inline
-   def getBuf: Array[Byte] = buf
+   def getBuf: LArray[Byte] = buf
 
    @pure @inline
    def bitIndex: Long = BitStream.bitIndex(buf.length, currentByte, currentBit)
@@ -526,6 +572,20 @@ case class BitStream private [asn1scala](
 
       increaseBitIndex()
 
+      ghostExpr {
+         val w1 = oldThis
+         val w2 = this
+         check(w1.buf.length == w2.buf.length)
+         check(BitStream.bitIndex(w2.buf.length, w2.currentByte, w2.currentBit) == BitStream.bitIndex(w1.buf.length, w1.currentByte, w1.currentBit) + 1 )
+         BitStream.lemmaUpdatedBitIsPrefix(w1, w2, b)
+         check(w1.isPrefixOf(w2))
+         val r = readerFrom(w2, w1.currentBit, w1.currentByte)
+         val (r2Got, bGot) = r.readBitPure()
+         check(bGot == b)
+         check(r2Got.equals(this))
+         check(r2Got.bitIndex == this.bitIndex) 
+      }
+
    }.ensuring { _ =>
       val w1 = old(this)
       val w2 = this
@@ -535,7 +595,7 @@ case class BitStream private [asn1scala](
          val r = readerFrom(w2, w1.currentBit, w1.currentByte)
          val (r2Got, bGot) = r.readBitPure()
          bGot == b 
-         && r2Got == this && 
+         && r2Got.equals(this) && 
          r2Got.bitIndex == this.bitIndex // obvious but important as documentation
       }
    }
@@ -558,7 +618,7 @@ case class BitStream private [asn1scala](
          val r = readerFrom(w2, w1.currentBit, w1.currentByte)
          val (r2Got, bGot) = r.readBitPure()
          bGot == true 
-         && r2Got == this && 
+         && r2Got.equals(this) && 
          r2Got.bitIndex == this.bitIndex
       }
    )
@@ -581,7 +641,7 @@ case class BitStream private [asn1scala](
          val r = readerFrom(w2, w1.currentBit, w1.currentByte)
          val (r2Got, bGot) = r.readBitPure()
          bGot == false 
-         && r2Got == this && 
+         && r2Got.equals(this) && 
          r2Got.bitIndex == this.bitIndex
       }
    )
@@ -601,7 +661,7 @@ case class BitStream private [asn1scala](
          val (r1, r2) = reader(w1, w2)
          validateOffsetBitsContentIrrelevancyLemma(w1, w2.buf, nBits)
          val (r2Got, bGot) = r1.checkBitsLoopPure(nBits, bit, 0)
-         bGot && r2Got == r2
+         bGot && r2Got.equals(r2)
       }
    }
 
@@ -635,12 +695,12 @@ case class BitStream private [asn1scala](
             validateOffsetBitsContentIrrelevancyLemma(oldThis2, this.buf, nBits - from - 1)
             val (r3Got_23, resGot_23) = r2_23.checkBitsLoopPure(nBits, bit, from + 1)
 
-            assert(r3Got_23 == r3_23)
+            assert(r3Got_23.equals(r3_23))
 
             // checkBitsLoopPrefixLemma(r1_13, nBits, bit, from) // not needed but speed up verification
-            assert(r2_23 == r1_13.withMovedBitIndex(1))
+            assert(r2_23.equals(r1_13.withMovedBitIndex(1)))
             check(resGot_13 == resGot_23) // timeout
-            check(r3Got_13 == r3_13) 
+            check(r3Got_13.equals(r3_13)) 
 
          }
          
@@ -661,7 +721,7 @@ case class BitStream private [asn1scala](
          val (r1, r2) = reader(w1, w2)
          validateOffsetBitsContentIrrelevancyLemma(w1, w2.buf, nBits - from)
          val (r2Got, bGot) = r1.checkBitsLoopPure(nBits, bit, from)
-         bGot && r2Got == r2
+         bGot && r2Got.equals(r2)
       }
    }
 
@@ -686,7 +746,7 @@ case class BitStream private [asn1scala](
          val (r1, r2) = reader(w1, w2)
          validateOffsetBitsContentIrrelevancyLemma(w1, w2.buf, nBits)
          val (r2Got, bGot) = r1.checkBitsLoopPure(nBits, true, 0)
-         bGot && r2Got == r2
+         bGot && r2Got.equals(r2)
       }
    }
 
@@ -710,7 +770,7 @@ case class BitStream private [asn1scala](
          val (r1, r2) = reader(w1, w2)
          validateOffsetBitsContentIrrelevancyLemma(w1, w2.buf, nBits)
          val (r2Got, bGot) = r1.checkBitsLoopPure(nBits, false, 0)
-         bGot && r2Got == r2
+         bGot && r2Got.equals(r2)
       }
    }
 
@@ -747,7 +807,7 @@ case class BitStream private [asn1scala](
          val (r2Got, bGot) = r.readBitPure()
          val vGot = r.readBits(1)
          bGot == bit 
-         && r2Got == this && 
+         && r2Got.equals(this) && 
          r2Got.bitIndex == this.bitIndex
          // && checkByteArrayBitContent(Array(b.toUByte), vGot, bitNr, 0 , 1)
 
@@ -824,7 +884,7 @@ case class BitStream private [asn1scala](
          val (r1, r2) = reader(w1, w2)
          validateOffsetBitsContentIrrelevancyLemma(w1, w2.buf, nBits)
          val (r2Got, vGot) = r1.readNBitsLSBFirstPure(nBits)
-         vGot == (v & onesLSBLong(nBits)) && r2Got == r2
+         vGot == (v & onesLSBLong(nBits)) && r2Got.equals(r2)
       }
       
       )
@@ -887,15 +947,15 @@ case class BitStream private [asn1scala](
             validateOffsetBitsContentIrrelevancyLemma(oldThis2, this.buf, nBits - i - 1)
             val (r3Got_23, resGot_23) = r2_23.readNBitsLSBFirstsLoopPure(nBits, i + 1, upd)
 
-            assert(r3Got_23 == r3_23)
+            assert(r3Got_23.equals(r3_23))
 
             lemmaReadNBitsLSBFirstsLoopIsCorrect(r1_13, nBits, i, zeroed)
 
-            check(r1_13 == r3_13.withMovedBitIndex(BitStream.bitIndex(oldThis.buf.length, oldThis.currentByte, oldThis.currentBit) - BitStream.bitIndex(this.buf.length, this.currentByte, this.currentBit) ))
-            check(r2_23 == r3_23.withMovedBitIndex(BitStream.bitIndex(oldThis2.buf.length, oldThis2.currentByte, oldThis2.currentBit) - BitStream.bitIndex(this.buf.length, this.currentByte, this.currentBit) ))
+            check(r1_13.equals(r3_13.withMovedBitIndex(BitStream.bitIndex(oldThis.buf.length, oldThis.currentByte, oldThis.currentBit) - BitStream.bitIndex(this.buf.length, this.currentByte, this.currentBit) )))
+            check(r2_23.equals(r3_23.withMovedBitIndex(BitStream.bitIndex(oldThis2.buf.length, oldThis2.currentByte, oldThis2.currentBit) - BitStream.bitIndex(this.buf.length, this.currentByte, this.currentBit) )))
             check(BitStream.bitIndex(oldThis.buf.length, oldThis.currentByte, oldThis.currentBit) == BitStream.bitIndex(oldThis2.buf.length, oldThis2.currentByte, oldThis2.currentBit) - 1)
 
-            assert(r2_23 == r1_13.withMovedBitIndex(1)) 
+            assert(r2_23.equals(r1_13.withMovedBitIndex(1))) 
             check(resGot_13 == resGot_23)
             assert(BitStream.bitIndex(r3Got_13.buf.length, r3Got_13.currentByte, r3Got_13.currentBit) == BitStream.bitIndex(r3_13.buf.length, r3_13.currentByte, r3_13.currentBit))
 
@@ -910,7 +970,7 @@ case class BitStream private [asn1scala](
                val zeroed = v & onesLSBLong(i)
                validateOffsetBitsContentIrrelevancyLemma(oldThis, this.buf, nBits - i)
                val (r2Got, vGot) = r1.readNBitsLSBFirstsLoopPure(nBits, i, zeroed)
-               vGot == (v & onesLSBLong(nBits)) && r2Got == r2
+               vGot == (v & onesLSBLong(nBits)) && r2Got.equals(r2)
             })
          })
          res
@@ -927,7 +987,7 @@ case class BitStream private [asn1scala](
          val zeroed = v & onesLSBLong(i)
          validateOffsetBitsContentIrrelevancyLemma(w1, w2.buf, nBits - i)
          val (r2Got, vGot) = r1.readNBitsLSBFirstsLoopPure(nBits, i, zeroed)
-         vGot == (v & onesLSBLong(nBits)) && r2Got == r2
+         vGot == (v & onesLSBLong(nBits)) && r2Got.equals(r2)
       }
    )
 
@@ -964,7 +1024,7 @@ case class BitStream private [asn1scala](
          val (r1, r2) = reader(w1, w2)
          validateOffsetBitsContentIrrelevancyLemma(w1, w2.buf, nBits)
          val (r2Got, vGot) = r1.readNLeastSignificantBitsPure(nBits)
-         vGot == v && r2Got == r2
+         vGot == v && r2Got.equals(r2)
       }
    }
 
@@ -998,17 +1058,17 @@ case class BitStream private [asn1scala](
             validateOffsetBitsContentIrrelevancyLemma(oldThis2, this.buf, nBits - i - 1)
             val (r3Got_23, resGot_23) = r2_23.readNLeastSignificantBitsLoopPure(nBits, i + 1, upd)
 
-            assert(r3Got_23 == r3_23)
+            assert(r3Got_23.equals(r3_23))
 
             readNLeastSignificantBitsLoopPrefixLemma(r1_13, nBits, i, zeroed)
 
-            check(r1_13 == r3_13.withMovedBitIndex(BitStream.bitIndex(oldThis1.buf.length, oldThis1.currentByte, oldThis1.currentBit) - BitStream.bitIndex(this.buf.length, this.currentByte, this.currentBit) ))
-            check(r2_23 == r3_23.withMovedBitIndex(BitStream.bitIndex(oldThis2.buf.length, oldThis2.currentByte, oldThis2.currentBit) - BitStream.bitIndex(this.buf.length, this.currentByte, this.currentBit) ))
+            check(r1_13.equals(r3_13.withMovedBitIndex(BitStream.bitIndex(oldThis1.buf.length, oldThis1.currentByte, oldThis1.currentBit) - BitStream.bitIndex(this.buf.length, this.currentByte, this.currentBit) )))
+            check(r2_23.equals(r3_23.withMovedBitIndex(BitStream.bitIndex(oldThis2.buf.length, oldThis2.currentByte, oldThis2.currentBit) - BitStream.bitIndex(this.buf.length, this.currentByte, this.currentBit) )))
             check(BitStream.bitIndex(oldThis1.buf.length, oldThis1.currentByte, oldThis1.currentBit) == BitStream.bitIndex(oldThis2.buf.length, oldThis2.currentByte, oldThis2.currentBit) - 1)
 
-            assert(r2_23 == r1_13.withMovedBitIndex(1)) // really slow ~250sec
+            assert(r2_23.equals(r1_13.withMovedBitIndex(1))) // really slow ~250sec
             check(resGot_13 == resGot_23)
-            check(r3Got_13 == r3_13)
+            check(r3Got_13.equals(r3_13))
 
             // Link to the recursive postcondition, whose accumulator is v & ~onesLSBLong(nBits - i - 1)
             check(upd == (v & ~onesLSBLong(nBits - i - 1)))
@@ -1030,13 +1090,13 @@ case class BitStream private [asn1scala](
          val zeroed = v & ~onesLSBLong(nBits - i)
          validateOffsetBitsContentIrrelevancyLemma(w1, w2.buf, nBits - i)
          val (r2Got, vGot) = r1.readNLeastSignificantBitsLoopPure(nBits, i, zeroed)
-         vGot == v && r2Got == r2
+         vGot == v && r2Got.equals(r2)
       }
    }
 
 
 
-    def appendBitsMSBFirstLoop(srcBuffer: Array[UByte], i: Long, to: Long): Unit = {
+    def appendBitsMSBFirstLoop(srcBuffer: LArray[UByte], i: Long, to: Long): Unit = {
       require(to >= 0)
       require(i >= 0)
       require(i <= to)
@@ -1165,7 +1225,7 @@ case class BitStream private [asn1scala](
     * bit 0 is the MSB of the first byte of srcBuffer
     *
     */
-   def appendBitsMSBFirst(srcBuffer: Array[UByte], nBits: Long, from: Long = 0): Unit = {
+   def appendBitsMSBFirst(srcBuffer: LArray[UByte], nBits: Long, from: Long = 0): Unit = {
       require(nBits >= 0)
       require(from >= 0)
       require(from < Long.MaxValue - nBits)
@@ -1178,7 +1238,7 @@ case class BitStream private [asn1scala](
       ghostExpr({
          val w1 = oldThis
          val w2 = this
-         assert(srcBuffer == oldSrc)
+         assert(srcBuffer.equals(oldSrc))
          assert(BitStream.invariant(currentBit, currentByte, buf.length) )
          assert(w1.buf.length == w2.buf.length )
          assert(BitStream.bitIndex(w2.buf.length, w2.currentByte, w2.currentBit) == BitStream.bitIndex(w1.buf.length, w1.currentByte, w1.currentBit) + nBits)
@@ -1202,7 +1262,7 @@ case class BitStream private [asn1scala](
    }.ensuring(_ => 
       val w1 = old(this)
       val w2 = this
-      srcBuffer == old(srcBuffer) 
+      srcBuffer.equals(old(srcBuffer)) 
       &&& BitStream.invariant(currentBit, currentByte, buf.length) 
       &&& w1.buf.length == w2.buf.length 
       &&& BitStream.bitIndex(w2.buf.length, w2.currentByte, w2.currentBit) == BitStream.bitIndex(w1.buf.length, w1.currentByte, w1.currentBit) + nBits
@@ -1245,8 +1305,8 @@ case class BitStream private [asn1scala](
       require(bitStream1.isPrefixOf(base))
       require(bitStream2.isPrefixOf(base))
       require(bitStream1.isPrefixOf(bitStream2))
-      require(bitStream1.buf == bitStream2.buf)
-      require(bitStream1.buf == base.buf)
+      require(bitStream1.buf.equals(bitStream2.buf))
+      require(bitStream1.buf.equals(base.buf))
       require(BitStream.bitIndex(base.buf.length, base.currentByte, base.currentBit) < Long.MaxValue - nBits)
       require(BitStream.bitIndex(bitStream1.buf.length, bitStream1.currentByte, bitStream1.currentBit) + 1 == BitStream.bitIndex(bitStream2.buf.length, bitStream2.currentByte, bitStream2.currentBit))
       require(BitStream.validate_offset_bits(bitStream1.buf.length.toLong, bitStream1.currentByte.toLong, bitStream1.currentBit.toLong, nBits))
@@ -1273,20 +1333,12 @@ case class BitStream private [asn1scala](
      */
    @ghost
    @pure
-   def byteArrayBitContentToList(arr: Array[UByte], from: Long, nBits: Long): List[Boolean] = {
+   def byteArrayBitContentToList(arr: LArray[UByte], from: Long, nBits: Long): List[Boolean] = {
       require(from >= 0)
       require(nBits >= 0)
       require(from < Long.MaxValue - nBits)
       require(from + nBits <= arr.length.toLong * 8L)
-      decreases(nBits)
-      if(nBits == 0) then
-         Nil()
-      else
-         val byteIndex = from / 8
-         val bitIndex = from % 8
-         val mask = BitAccessMasks(bitIndex.toInt)
-         val b = (arr(byteIndex.toInt).toRaw & mask) != 0
-         Cons(b, byteArrayBitContentToList(arr, from + 1, nBits - 1))
+      sliceOf(bytesToBits(arr.toArrayRaws.toList()), BigInt(from), BigInt(from) + BigInt(nBits))
    }
 
 
@@ -1301,7 +1353,7 @@ case class BitStream private [asn1scala](
      */
    @ghost
    @pure
-   def checkByteArrayBitContent(arr1: Array[UByte], arr2: Array[UByte], from1: Long, from2: Long, nBits: Long): Boolean = {
+   def checkByteArrayBitContent(arr1: LArray[UByte], arr2: LArray[UByte], from1: Long, from2: Long, nBits: Long): Boolean = {
       require(from1 >= 0)
       require(from2 >= 0)
       require(nBits >= 0)
@@ -1309,28 +1361,13 @@ case class BitStream private [asn1scala](
       require(from1 < Long.MaxValue - nBits)
       require(from1 + nBits <= arr1.length.toLong * 8L)
       require(from2 + nBits <= arr2.length.toLong * 8L)
-      decreases(nBits)
-      if(nBits == 0) then
-         true
-      else
-         val byteIndex1 = from1 / 8
-         val bitIndex1 = from1 % 8
-         val byteIndex2 = from2 / 8
-         val bitIndex2 = from2 % 8
-         val mask1 = BitAccessMasks(bitIndex1.toInt)
-         val mask2 = BitAccessMasks(bitIndex2.toInt)
-         val b1 = (arr1(byteIndex1.toInt).toRaw & mask1) != 0
-         val b2 = (arr2(byteIndex2.toInt).toRaw & mask2) != 0
-         if b1 != b2 then
-            false
-         else
-            checkByteArrayBitContent(arr1, arr2, from1 + 1, from2 + 1, nBits - 1)
-   } 
+      byteArrayBitContentToList(arr1, from1, nBits) == byteArrayBitContentToList(arr2, from2, nBits)
+   }
 
    @opaque
    @ghost
    @pure
-   def lemmaSameBitContentListThenCheckByteArrayBitContent(arr1: Array[UByte], arr2: Array[UByte], fromArr1: Long, fromArr2: Long, nBits: Long): Unit = {
+   def lemmaSameBitContentListThenCheckByteArrayBitContent(arr1: LArray[UByte], arr2: LArray[UByte], fromArr1: Long, fromArr2: Long, nBits: Long): Unit = {
       require(fromArr1 >= 0)
       require(fromArr2 >= 0)
       require(nBits >= 0)
@@ -1431,7 +1468,7 @@ case class BitStream private [asn1scala](
       && w1.isPrefixOf(w2) && {
          val (r1, r2) = reader(w1, w2)
          val (r2Got, vGot) = r1.readPartialBytePure(nBits)
-         vGot.toRaw == wrappingExpr { (v.toRaw & MASK_B(nBits)).toByte } && r2Got == r2
+         vGot.toRaw == wrappingExpr { (v.toRaw & MASK_B(nBits)).toByte } && r2Got.equals(r2)
       }
   }
 
@@ -1518,7 +1555,7 @@ case class BitStream private [asn1scala](
       && {
          val (r1, r2) = reader(w1, w2)
          val (r2Got, vGot) = r1.readBytePure()
-         vGot == v && r2Got == r2
+         vGot == v && r2Got.equals(r2)
       }
    }
 
@@ -1532,7 +1569,7 @@ case class BitStream private [asn1scala](
     * The MSB of the arr[0] is written first
     *
     */
-   def appendByteArray(arr: Array[UByte], noOfBytes: Int): Unit = {
+   def appendByteArray(arr: LArray[UByte], noOfBytes: Int): Unit = {
       require(0 <= noOfBytes && noOfBytes <= arr.length)
       require(BitStream.validate_offset_bytes(buf.length.toLong, currentByte.toLong, currentBit.toLong, noOfBytes))
 
@@ -1547,12 +1584,12 @@ case class BitStream private [asn1scala](
          val (r1, r3) = reader(w1, w3)
          validateOffsetBitsContentIrrelevancyLemma(w1, w3.buf, noOfBytes)
          val (r3Got, arrGot) = r1.readByteArrayLoopPure(arr, 0, noOfBytes)
-         arrGot.length == arr.length && r3Got == r3 && arrayRangesEq(arr, arrGot, 0, noOfBytes)
+         arrGot.length == arr.length && r3Got.equals(r3) && arrayRangesEq(arr, arrGot, 0, noOfBytes)
       }
    }
 
    @opaque @inlineOnce
-   def appendByteArrayLoop(arr: Array[UByte], from: Int, to: Int): Unit = {
+   def appendByteArrayLoop(arr: LArray[UByte], from: Int, to: Int): Unit = {
       require(0 <= from && from <= to && to <= arr.length)
       require(BitStream.validate_offset_bytes(buf.length.toLong, currentByte.toLong, currentBit.toLong, to - from))
       decreases(to - from)
@@ -1581,7 +1618,7 @@ case class BitStream private [asn1scala](
             check(byteGot == arr(from))
             validateOffsetBytesContentIrrelevancyLemma(oldThis1, this.buf, to - from)
             val (r3Got_13, arrGot_13) = r1_13.readByteArrayLoopPure(arr, from, to)
-            check(r3Got_13 == r3_13)
+            check(r3Got_13.equals(r3_13))
             validateOffsetBytesContentIrrelevancyLemma(oldThis2, this.buf, to - from - 1)
             val (r3Got_23, arrGot_23) = r2_23.readByteArrayLoopPure(arr.updated(from, byteGot), from + 1, to)
             readByteArrayLoopArrayPrefixLemma(r1_13, arr, from, to)
@@ -1605,7 +1642,7 @@ case class BitStream private [asn1scala](
          val (r1, r3) = reader(w1, w3)
          validateOffsetBitsContentIrrelevancyLemma(w1, w3.buf, to - from)
          val (r3Got, arrGot) = r1.readByteArrayLoopPure(arr, from, to)
-         arrGot.length == arr.length && r3Got == r3 && arrayRangesEq(arr, arrGot, 0, to)
+         arrGot.length == arr.length && r3Got.equals(r3) && arrayRangesEq(arr, arrGot, 0, to)
       }
    }
 
@@ -1636,7 +1673,7 @@ case class BitStream private [asn1scala](
       val ret = (buf(currentByte) & BitAccessMasks(currentBit)) != 0
       increaseBitIndex()
       ret
-   }.ensuring(_ => buf == old(this).buf && BitStream.bitIndex(buf.length, currentByte, currentBit) == BitStream.bitIndex(old(this).buf.length, old(this).currentByte, old(this).currentBit ) + 1)
+   }.ensuring(_ => buf.equals(old(this).buf) && BitStream.bitIndex(buf.length, currentByte, currentBit) == BitStream.bitIndex(old(this).buf.length, old(this).currentByte, old(this).currentBit ) + 1)
 
    @ghost @pure
    def readBitPure(): (BitStream, Boolean) = {
@@ -1674,16 +1711,16 @@ case class BitStream private [asn1scala](
     *  MSB byte 0                 MSB byte 1
     *
     */
-   def readBits(nBits: Long): Array[UByte] = {
+   def readBits(nBits: Long): LArray[UByte] = {
       require(0 <= nBits && nBits <= Int.MaxValue.toLong * NO_OF_BITS_IN_BYTE.toLong)
       require(BitStream.validate_offset_bits(buf.length.toLong, currentByte.toLong, currentBit.toLong, nBits))
 
       val arrLen = ((nBits + NO_OF_BITS_IN_BYTE - 1) / NO_OF_BITS_IN_BYTE).toInt
-      val arr: Array[Byte] = Array.fill(arrLen)(0 : Byte)
+      val arr: LArray[Byte] = LArray(arrLen, 0 : Byte)
       readBitsLoop(nBits, arr, 0, nBits)
       UByte.fromArrayRaws(arr)
    }.ensuring(res =>
-      buf == old(this).buf 
+      buf.equals(old(this).buf) 
       &&& BitStream.bitIndex(old(this).buf.length, old(this).currentByte, old(this).currentBit) + nBits == BitStream.bitIndex(this.buf.length, this.currentByte, this.currentBit) 
       &&& BitStream.invariant(this.currentBit, this.currentByte, this.buf.length) 
       &&& res.length == ((nBits + NO_OF_BITS_IN_BYTE - 1) / NO_OF_BITS_IN_BYTE).toInt
@@ -1692,7 +1729,7 @@ case class BitStream private [asn1scala](
       )
 
 
-   def readBitsLoop(nBits: Long, arr: Array[Byte], from: Long, to: Long): Unit = {
+   def readBitsLoop(nBits: Long, arr: LArray[Byte], from: Long, to: Long): Unit = {
       require(0 <= nBits && nBits <= Int.MaxValue.toLong * NO_OF_BITS_IN_BYTE.toLong)
       require(arr.length >= ((nBits + NO_OF_BITS_IN_BYTE - 1) / NO_OF_BITS_IN_BYTE))
       require(0 <= from && from <= to && to <= nBits)
@@ -1717,7 +1754,7 @@ case class BitStream private [asn1scala](
          ghostExpr {
             check {
                BitStream.bitIndex(oldThis1.buf.length, oldThis1.currentByte, oldThis1.currentBit ) + to - from == BitStream.bitIndex(buf.length, currentByte, currentBit) &&
-               oldThis1.buf == buf && arr1.length == arr.length
+               oldThis1.buf.equals(buf) && arr1.length == arr.length
             }
             
             arrayBitRangesUpdatedAtLemma(arr1, from, bit)
@@ -1736,7 +1773,7 @@ case class BitStream private [asn1scala](
       }
    }.ensuring { _ =>
       BitStream.bitIndex(old(this).buf.length, old(this).currentByte, old(this).currentBit ) + to - from == BitStream.bitIndex(this.buf.length, this.currentByte, this.currentBit ) &&
-      old(this).buf == this.buf
+      old(this).buf.equals(this.buf)
       &&& old(arr).length == arr.length 
       &&& arrayBitRangesEq(old(arr), arr, 0, from) 
       &&& (if (from < to) then (bitAt(arr, from) == old(this).readBitPure()._2) else true)
@@ -1764,7 +1801,7 @@ case class BitStream private [asn1scala](
       }
    }.ensuring { ok =>
       BitStream.bitIndex(old(this).buf.length, old(this).currentByte, old(this).currentBit ) + nBits - from >= BitStream.bitIndex(this.buf.length, this.currentByte, this.currentBit ) &&
-      old(this).buf == this.buf &&
+      old(this).buf.equals(this.buf) &&
       (if(nBits == from) ok else true) &&
       (ok ==> (BitStream.bitIndex(old(this).buf.length, old(this).currentByte, old(this).currentBit ) + nBits - from == BitStream.bitIndex(this.buf.length, this.currentByte, this.currentBit ))) 
       && ((ok && from < nBits) ==> (expected == old(this).readBitPure()._2))
@@ -1793,7 +1830,7 @@ case class BitStream private [asn1scala](
       require(BitStream.validate_offset_bits(buf.length.toLong, currentByte.toLong, currentBit.toLong, nBits))
       readNBitsLSBFirstsLoop(nBits, 0, 0L)
    }.ensuring(_ => 
-         buf == old(this).buf 
+         buf.equals(old(this).buf) 
          && BitStream.bitIndex(this.buf.length, this.currentByte, this.currentBit) == BitStream.bitIndex(old(this).buf.length, old(this).currentByte, old(this).currentBit) + nBits)
 
    @ghost @pure
@@ -1819,7 +1856,7 @@ case class BitStream private [asn1scala](
          readNBitsLSBFirstsLoop(nBits, i + 1, newAcc)
       }
    }.ensuring { res =>
-      buf == old(this).buf &&
+      buf.equals(old(this).buf) &&
       BitStream.bitIndex(buf.length, currentByte, currentBit) == BitStream.bitIndex(old(this).buf.length, old(this).currentByte, old(this).currentBit ) + (nBits - i)
       && (res & onesLSBLong(i)) == (acc & onesLSBLong(i))
       && (res & onesLSBLong(nBits)) == res
@@ -1849,7 +1886,7 @@ case class BitStream private [asn1scala](
       require(nBits >= 0 && nBits <= 64)
       require(BitStream.validate_offset_bits(buf.length.toLong, currentByte.toLong, currentBit.toLong, nBits))
       readNLeastSignificantBitsLoop(nBits, 0, 0L)
-   }.ensuring(_ => buf == old(this).buf && BitStream.bitIndex(this.buf.length, this.currentByte, this.currentBit) == BitStream.bitIndex(old(this).buf.length, old(this).currentByte, old(this).currentBit) + nBits)
+   }.ensuring(_ => buf.equals(old(this).buf) && BitStream.bitIndex(this.buf.length, this.currentByte, this.currentBit) == BitStream.bitIndex(old(this).buf.length, old(this).currentByte, old(this).currentBit) + nBits)
 
    @ghost @pure
    def readNLeastSignificantBitsPure(nBits: Int): (BitStream, Long) = {
@@ -1888,7 +1925,7 @@ case class BitStream private [asn1scala](
          res
       }
    }.ensuring { res =>
-      buf == old(this).buf &&&
+      buf.equals(old(this).buf) &&&
       BitStream.bitIndex(buf.length, currentByte, currentBit) == BitStream.bitIndex(old(this).buf.length, old(this).currentByte, old(this).currentBit ) + (nBits - i) &&
       // The bits above position nBits - i are unchanged (vacuous when nBits - i == 64)
       ((nBits - i == 64) || (res >>> (nBits - i)) == (acc >>> (nBits - i))) &&
@@ -1930,7 +1967,7 @@ case class BitStream private [asn1scala](
          v = wrappingExpr { (v | (this.buf(this.currentByte) & 0xFF) >>> ncb).toByte }
       UByte.fromRaw(v)
    }.ensuring(_ => 
-      buf == old(this).buf 
+      buf.equals(old(this).buf) 
       && BitStream.bitIndex(buf.length, currentByte, currentBit) == BitStream.bitIndex(old(this).buf.length, old(this).currentByte, old(this).currentBit ) + 8
       )
 
@@ -1942,16 +1979,16 @@ case class BitStream private [asn1scala](
       (cpy, res)
    }
 
-   def readByteArray(nBytes: Int): Array[UByte] = {
+   def readByteArray(nBytes: Int): LArray[UByte] = {
       require(nBytes >= 0)
       require(BitStream.validate_offset_bytes(buf.length.toLong, currentByte.toLong, currentBit.toLong, nBytes))
 
-      val arr = Array.fill(nBytes)(UByte.fromRaw(0))
+      val arr = LArray(nBytes, UByte.fromRaw(0))
       readByteArrayLoop(arr, 0, nBytes)
       arr
    }
 
-   def readByteArrayLoop(arr: Array[UByte], i: Int, to: Int): Unit = {
+   def readByteArrayLoop(arr: LArray[UByte], i: Int, to: Int): Unit = {
       require(0 <= i && i <= to && to <= arr.length)
       require(BitStream.validate_offset_bytes(buf.length.toLong, currentByte.toLong, currentBit.toLong, to - i))
       decreases(to - i)
@@ -1973,7 +2010,7 @@ case class BitStream private [asn1scala](
             check(BitStream.bitIndex(oldThis2.buf.length, oldThis2.currentByte, oldThis2.currentBit ) == BitStream.bitIndex(oldThis1.buf.length, oldThis1.currentByte, oldThis1.currentBit) + 8L) 
             check(BitStream.bitIndex(oldThis2.buf.length, oldThis2.currentByte, oldThis2.currentBit ) + (to - i - 1) * 8L == BitStream.bitIndex(this.buf.length, this.currentByte, this.currentBit))
             check(BitStream.bitIndex(oldThis1.buf.length, oldThis1.currentByte, oldThis1.currentBit ) + (to - i) * 8L == BitStream.bitIndex(buf.length, currentByte, currentBit))
-            check(oldThis1.buf == buf && arr1.length == arr.length) 
+            check(oldThis1.buf.equals(buf) && arr1.length == arr.length) 
 
             arrayUpdatedAtPrefixLemma(arr1, i, b)
             arrayRangesEqTransitive(arr1, arr2, arr, 0, i, i + 1)
@@ -1991,14 +2028,14 @@ case class BitStream private [asn1scala](
       }
    }.ensuring { _ => 
       BitStream.bitIndex(old(this).buf.length, old(this).currentByte, old(this).currentBit) + (to - i) * 8L == BitStream.bitIndex(this.buf.length, this.currentByte, this.currentBit)
-      && old(this).buf == this.buf 
+      && old(this).buf.equals(this.buf) 
       && old(arr).length == arr.length 
       && arrayRangesEq(old(arr), arr, 0, i)
       (i < to) ==> (arr(i) == old(this).readBytePure()._2)
    }
 
    @ghost @pure
-   def readByteArrayLoopPure(arr: Array[UByte], i: Int, to: Int): (BitStream, Array[UByte]) = {
+   def readByteArrayLoopPure(arr: LArray[UByte], i: Int, to: Int): (BitStream, LArray[UByte]) = {
       require(0 <= i && i <= to && to <= arr.length)
       require(BitStream.validate_offset_bytes(buf.length.toLong, currentByte.toLong, currentBit.toLong, to - i))
 
@@ -2058,7 +2095,7 @@ case class BitStream private [asn1scala](
          currentBit = totalBitsForNextByte
       UByte.fromRaw(v)
    }.ensuring(_ => 
-      buf == old(this).buf 
+      buf.equals(old(this).buf) 
       && BitStream.bitIndex(buf.length, currentByte, currentBit) == BitStream.bitIndex(old(this).buf.length, old(this).currentByte, old(this).currentBit) + nBits)
 
    @pure @ghost
@@ -2070,7 +2107,7 @@ case class BitStream private [asn1scala](
       (cpy, b)
    }
 
-   def checkBitPatternPresent(bit_terminated_pattern: Array[UByte], nBits: Long): Boolean = {
+   def checkBitPatternPresent(bit_terminated_pattern: LArray[UByte], nBits: Long): Boolean = {
       require(nBits >= 0)
       require(BitStream.validate_offset_bits(buf.length.toLong, currentByte.toLong, currentBit.toLong, nBits))
       val tmpByte = currentByte
@@ -2100,18 +2137,30 @@ case class BitStream private [asn1scala](
       }
 
       ret
-   }.ensuring(_ => old(this) == this)
+   }.ensuring(_ => old(this).equals(this))
 
    // ************** Aligning functions *********
    def alignToByte(): Unit = {
       require(BitStream.validate_offset_bits(buf.length.toLong, currentByte.toLong, currentBit.toLong,
          (NO_OF_BITS_IN_BYTE - currentBit) & (NO_OF_BITS_IN_BYTE - 1)
       ))
+      @ghost val oldThis = snapshot(this)
 
       if currentBit != 0 then
          currentBit = 0
          currentByte += 1
-   }.ensuring(_ => this.buf == old(this).buf && BitStream.bitIndex(this.buf.length, this.currentByte, this.currentBit) <= BitStream.bitIndex(old(this).buf.length, old(this).currentByte, old(this).currentBit) + 7)
+      ghostExpr({
+         check(this.buf.toList() == oldThis.buf.toList())
+         LArray.lemmaEquals(this.buf, oldThis.buf)
+         check(this.buf.equals(oldThis.buf))
+         check(BitStream.bitIndex(this.buf.length, this.currentByte, this.currentBit) <= BitStream.bitIndex(oldThis.buf.length, oldThis.currentByte, oldThis.currentBit) + 7)
+
+      })
+   }.ensuring(_ => 
+      this.buf.toList() == old(this).buf.toList() && 
+      this.buf.equals(old(this).buf) &&
+      BitStream.bitIndex(this.buf.length, this.currentByte, this.currentBit) <= BitStream.bitIndex(old(this).buf.length, old(this).currentByte, old(this).currentBit) + 7
+   )
 
    @pure @ghost
    def withAlignedByte(): BitStream = {
