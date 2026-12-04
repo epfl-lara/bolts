@@ -328,8 +328,6 @@ object SortedArray {
     @ghostAnnot val atJ: T = snapshot(arr2(j))
 
     swap(arr1Cpy, i, arr2Cpy, j)
-    // check(arr1Cpy == arr1.updated(i, snapshot(atJ)))
-    // check(arr2Cpy == arr2.updated(j, snapshot(atI)))
   }
 
   @pure @ghostAnnot
@@ -495,7 +493,6 @@ case class SortedArray[K, @mutable T](array: Array[(K, T)], order: TotalOrder[K]
     ghost { swapLemma(array, h, elemRef, 0) }
     swap(array, h, elemRef, 0)
     assert(elem == oldElemRef(0))
-    // assert(array == oldArray.updated(h, snapshot(oldElemRef(0))))
     assert(isSorted(oldArray.updated(h, snapshot(oldElemRef(0))), order))
     check(isSorted(array, order))
     true
