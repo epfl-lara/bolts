@@ -2,6 +2,7 @@ package asn1scala
 
 import stainless.lang.{None => None, Option => Option, ghost => ghostExpr, _}
 import stainless.annotation._
+import stainless.collection.LArray
 import stainless.math.{wrapping => wrappingExpr, *}
 import StaticChecks.*
 import scala.annotation.targetName
@@ -30,7 +31,7 @@ val MASK_POS_INT    = 0x7F_FF_FF_FFL
 opaque type UByte = Byte
 object UByte {
     @inline def fromRaw(u: Byte): UByte = u
-    @inline @pure def fromArrayRaws(arr: Array[Byte]): Array[UByte] = arr
+    @inline @pure def fromArrayRaws(arr: LArray[Byte]): LArray[UByte] = arr
 }
 extension (l: UByte) {
     @inline def toRaw: Byte = l
@@ -57,8 +58,8 @@ extension (l: UByte) {
         (l.toInt | ubR.toInt).cutToByte
     }
 }
-extension (arr: Array[UByte]) {
-    @inline def toArrayRaws: Array[Byte] = arr
+extension (arr: LArray[UByte]) {
+    @inline def toArrayRaws: LArray[Byte] = arr
 }
 
 opaque type UShort = Short

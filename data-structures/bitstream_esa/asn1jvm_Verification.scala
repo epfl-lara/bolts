@@ -10,11 +10,11 @@ import StaticChecks.*
 
 @pure
 @inlineOnce
-def arraySameElements[T](a1: Array[T], a2: Array[T]): Boolean =
+def arraySameElements[T](a1: LArray[T], a2: LArray[T]): Boolean =
   a1.length == a2.length && arrayRangesEqOffset(a1, a2, 0, a1.length, 0)
 
 @pure
-def arrayRangesEqOffset[T](a1: Array[T], a2: Array[T], fromA1: Int, toA1: Int, fromA2: Int): Boolean = {
+def arrayRangesEqOffset[T](a1: LArray[T], a2: LArray[T], fromA1: Int, toA1: Int, fromA2: Int): Boolean = {
   require(0 <= fromA1 && fromA1 <= toA1)
   require(toA1 <= a1.length)
   require(0 <= fromA2 && fromA2 <= a2.length - (toA1 - fromA1))
@@ -23,7 +23,7 @@ def arrayRangesEqOffset[T](a1: Array[T], a2: Array[T], fromA1: Int, toA1: Int, f
   else a1(fromA1) == a2(fromA2) && arrayRangesEqOffset(a1, a2, fromA1 + 1, toA1, fromA2 + 1)
 }
 
-def arrayCopyOffset[T](@pure src: Array[T], dst: Array[T], fromSrc: Int, toSrc: Int, fromDst: Int): Unit = {
+def arrayCopyOffset[T](@pure src: LArray[T], dst: LArray[T], fromSrc: Int, toSrc: Int, fromDst: Int): Unit = {
   require(0 <= fromSrc && fromSrc <= toSrc)
   require(toSrc <= src.length)
   require(0 <= fromDst && fromDst <= dst.length - (toSrc - fromSrc))
@@ -35,7 +35,7 @@ def arrayCopyOffset[T](@pure src: Array[T], dst: Array[T], fromSrc: Int, toSrc: 
   }
 }.ensuring( _ => old(dst).length == dst.length)
 
-def arrayCopyOffsetLen[T](@pure src: Array[T], dst: Array[T], fromSrc: Int, fromDst: Int, len: Int): Unit = {
+def arrayCopyOffsetLen[T](@pure src: LArray[T], dst: LArray[T], fromSrc: Int, fromDst: Int, len: Int): Unit = {
   require(0 <= len && len <= src.length && len <= dst.length)
   require(0 <= fromSrc && fromSrc <= src.length - len)
   require(0 <= fromDst && fromDst <= dst.length - len)
@@ -65,7 +65,7 @@ def bitEqAt(b1: Byte, b2: Byte, at: Int): Boolean = {
 }
 
 @pure
-def bitAt(arr: Array[Byte], at: Long): Boolean = {
+def bitAt(arr: LArray[Byte], at: Long): Boolean = {
   require(0 <= at && at < arr.length.toLong * 8)
   val byteIx = (at / 8).toInt
   val bitIx = (at % 8).toInt
@@ -73,7 +73,7 @@ def bitAt(arr: Array[Byte], at: Long): Boolean = {
 }
 
 @pure
-def arrayRangesEq[T](a1: Array[T], a2: Array[T], from: Int, to: Int): Boolean = {
+def arrayRangesEq[T](a1: LArray[T], a2: LArray[T], from: Int, to: Int): Boolean = {
   require(0 <= from && from <= to)
   require(a1.length <= a2.length)
   require(to <= a1.length)
@@ -83,7 +83,7 @@ def arrayRangesEq[T](a1: Array[T], a2: Array[T], from: Int, to: Int): Boolean = 
 }
 
 @pure @opaque @inlineOnce @ghost
-def arrayRangesEqReflexiveLemma[T](a: Array[T]) = {
+def arrayRangesEqReflexiveLemma[T](a: LArray[T]) = {
   def rec(i: Int): Unit = {
     require(0 <= i && i <= a.length)
     require(arrayRangesEq(a, snapshot(a), i, a.length))
@@ -95,7 +95,7 @@ def arrayRangesEqReflexiveLemma[T](a: Array[T]) = {
 }.ensuring(_ => arrayRangesEq(a, snapshot(a), 0, a.length))
 
 @pure @opaque @inlineOnce @ghost
-def arrayRangesEqSymmetricLemma[T](a1: Array[T], a2: Array[T], from: Int, to: Int) = {
+def arrayRangesEqSymmetricLemma[T](a1: LArray[T], a2: LArray[T], from: Int, to: Int) = {
   require(0 <= from && from <= to && to <= a1.length)
   require(a1.length == a2.length)
   require(arrayRangesEq(a1, a2, from, to))
@@ -115,7 +115,7 @@ def arrayRangesEqSymmetricLemma[T](a1: Array[T], a2: Array[T], from: Int, to: In
 }.ensuring(_ => arrayRangesEq(a2, a1, from, to))
 
 @pure @opaque @inlineOnce @ghost
-def arrayUpdatedAtPrefixLemma[T](a: Array[T], at: Int, v: T): Unit = {
+def arrayUpdatedAtPrefixLemma[T](a: LArray[T], at: Int, v: T): Unit = {
   require(0 <= at && at < a.length)
 
   @opaque @inlineOnce @ghost
@@ -135,7 +135,7 @@ def arrayUpdatedAtPrefixLemma[T](a: Array[T], at: Int, v: T): Unit = {
 }
 
 @ghost @pure @opaque @inlineOnce
-def arrayRangesEqSlicedLemma[T](a1: Array[T], a2: Array[T], from: Int, to: Int, fromSlice: Int, toSlice: Int): Unit = {
+def arrayRangesEqSlicedLemma[T](a1: LArray[T], a2: LArray[T], from: Int, to: Int, fromSlice: Int, toSlice: Int): Unit = {
   require(0 <= from && from <= to)
   require(a1.length <= a2.length)
   require(to <= a1.length)
@@ -159,7 +159,7 @@ def arrayRangesEqSlicedLemma[T](a1: Array[T], a2: Array[T], from: Int, to: Int, 
 }.ensuring(_ => arrayRangesEq(a1, a2, fromSlice, toSlice))
 
 @pure @opaque @inlineOnce @ghost
-def arrayRangesEqImpliesEq[T](a1: Array[T], a2: Array[T], from: Int, at: Int, to: Int): Unit = {
+def arrayRangesEqImpliesEq[T](a1: LArray[T], a2: LArray[T], from: Int, at: Int, to: Int): Unit = {
   require(0 <= from && from <= to)
   require(a1.length <= a2.length)
   require(to <= a1.length)
@@ -181,7 +181,7 @@ def arrayRangesEqImpliesEq[T](a1: Array[T], a2: Array[T], from: Int, at: Int, to
 }.ensuring(_ => a1(at) == a2(at))
 
 @pure @opaque @inlineOnce @ghost
-def arrayRangesEqAppend[T](a1: Array[T], a2: Array[T], from: Int, to: Int) = {
+def arrayRangesEqAppend[T](a1: LArray[T], a2: LArray[T], from: Int, to: Int) = {
   require(0 <= from && from <= to)
   require(a1.length <= a2.length)
   require(to < a1.length)
@@ -206,7 +206,7 @@ def arrayRangesEqAppend[T](a1: Array[T], a2: Array[T], from: Int, to: Int) = {
 }.ensuring(_ => arrayRangesEq(a1, a2, from, to + 1))
 
 @pure @opaque @inlineOnce @ghost
-def arrayRangesEqTransitive[T](a1: Array[T], a2: Array[T], a3: Array[T], from: Int, mid: Int, to: Int): Unit = {
+def arrayRangesEqTransitive[T](a1: LArray[T], a2: LArray[T], a3: LArray[T], from: Int, mid: Int, to: Int): Unit = {
   require(0 <= from && from <= mid && mid <= to)
   require(a1.length <= a2.length && a2.length <= a3.length)
   require(mid <= a1.length && to <= a2.length)
@@ -232,7 +232,7 @@ def arrayRangesEqTransitive[T](a1: Array[T], a2: Array[T], a3: Array[T], from: I
 }.ensuring(_ => arrayRangesEq(a1, a3, from, mid))
 
 @pure
-def arrayBitRangesEq(a1: Array[Byte], a2: Array[Byte], fromBit: Long, toBit: Long): Boolean = {
+def arrayBitRangesEq(a1: LArray[Byte], a2: LArray[Byte], fromBit: Long, toBit: Long): Boolean = {
   require(a1.length <= a2.length)
   require(0 <= fromBit && fromBit <= toBit && toBit <= a1.length.toLong * 8)
   (fromBit < toBit) ==> {
@@ -251,7 +251,7 @@ def arrayBitRangesEq(a1: Array[Byte], a2: Array[Byte], fromBit: Long, toBit: Lon
 }
 
 @pure @opaque @inlineOnce @ghost
-def arrayBitRangesEqReflexiveLemma(a: Array[Byte]) = {
+def arrayBitRangesEqReflexiveLemma(a: LArray[Byte]) = {
   def rec(i: Long): Unit = {
     require(0 <= i && i <= a.length.toLong * 8L)
     require(arrayBitRangesEq(a, snapshot(a), i, a.length * 8L))
@@ -263,7 +263,7 @@ def arrayBitRangesEqReflexiveLemma(a: Array[Byte]) = {
 }.ensuring(_ => arrayBitRangesEq(a, snapshot(a), 0, a.length.toLong * 8L))
 
 @pure @opaque @inlineOnce @ghost
-def arrayBitRangesEqSymmetric(a1: Array[Byte], a2: Array[Byte], from: Long, to: Long) = {
+def arrayBitRangesEqSymmetric(a1: LArray[Byte], a2: LArray[Byte], from: Long, to: Long) = {
   require(0 <= from && from <= to)
   require(a1.length == a2.length)
   require(to <= a1.length.toLong * 8L)
@@ -296,7 +296,7 @@ def arrayBitRangesEqSymmetric(a1: Array[Byte], a2: Array[Byte], from: Long, to: 
 }.ensuring(_ => arrayBitRangesEq(a2, a1, from, to))
 
 @pure @opaque @inlineOnce @ghost
-def arrayBitRangesEqPrepend(a1: Array[Byte], a2: Array[Byte], from: Long, to: Long) = {
+def arrayBitRangesEqPrepend(a1: LArray[Byte], a2: LArray[Byte], from: Long, to: Long) = {
   require(0 < from && from <= to)
   require(a1.length == a2.length)
   require(to <= a1.length.toLong * 8L)
@@ -305,7 +305,7 @@ def arrayBitRangesEqPrepend(a1: Array[Byte], a2: Array[Byte], from: Long, to: Lo
 }.ensuring(_ => arrayBitRangesEq(a1, a2, from - 1, to))
 
 @pure @opaque @inlineOnce @ghost
-def arrayBitRangesEqDrop1(a1: Array[Byte], a2: Array[Byte], from: Long, to: Long) = {
+def arrayBitRangesEqDrop1(a1: LArray[Byte], a2: LArray[Byte], from: Long, to: Long) = {
   require(0 <= from && from < to)
   require(a1.length == a2.length)
   require(to <= a1.length.toLong * 8L)
@@ -313,7 +313,7 @@ def arrayBitRangesEqDrop1(a1: Array[Byte], a2: Array[Byte], from: Long, to: Long
 }.ensuring(_ => arrayBitRangesEq(a1, a2, from + 1, to))
 
 @pure @opaque @inlineOnce @ghost
-def arrayBitRangesEqAppend(a1: Array[Byte], a2: Array[Byte], from: Long, to: Long) = {
+def arrayBitRangesEqAppend(a1: LArray[Byte], a2: LArray[Byte], from: Long, to: Long) = {
   require(0 <= from && from <= to)
   require(a1.length == a2.length)
   require(to < a1.length.toLong * 8L)
@@ -341,7 +341,7 @@ def arrayBitRangesEqAppend(a1: Array[Byte], a2: Array[Byte], from: Long, to: Lon
 
 // Manually lifted because of mutable objects that would appear in refinement types if we let Stainless do it automatically, which would violate restrictions.
 @opaque @inlineOnce @ghost
-def arrayBitRangesUpdatedAtLemmaInnerRec(i: Long, a: Array[Byte], at: Long, b: Boolean): Unit = {
+def arrayBitRangesUpdatedAtLemmaInnerRec(i: Long, a: LArray[Byte], at: Long, b: Boolean): Unit = {
   require(0 <= at && at < a.length.toLong * 8L)
   require(0 <= i && i <= at)
   require(arrayBitRangesEq(a, snapshot(a).updated((at / 8).toInt, (stainless.math.wrapping { ((a((at / 8).toInt) & ~BitAccessMasks((at % 8).toInt)) | (if (b) BitAccessMasks((at % 8).toInt) else 0)).toByte })), i, at))
@@ -357,7 +357,7 @@ def arrayBitRangesUpdatedAtLemmaInnerRec(i: Long, a: Array[Byte], at: Long, b: B
 }
 
 @pure @opaque @inlineOnce @ghost
-def arrayBitRangesUpdatedAtLemma(a: Array[Byte], at: Long, b: Boolean): Unit = {
+def arrayBitRangesUpdatedAtLemma(a: LArray[Byte], at: Long, b: Boolean): Unit = {
   require(0 <= at && at < a.length.toLong * 8L)
 
   val byteIx = (at / 8).toInt
@@ -381,7 +381,7 @@ def arrayBitRangesUpdatedAtLemma(a: Array[Byte], at: Long, b: Boolean): Unit = {
 }
 
 @pure @opaque @inlineOnce @ghost
-def arrayBitRangesEqTransitive(a1: Array[Byte], a2: Array[Byte], a3: Array[Byte], from: Long, mid: Long, to: Long): Unit = {
+def arrayBitRangesEqTransitive(a1: LArray[Byte], a2: LArray[Byte], a3: LArray[Byte], from: Long, mid: Long, to: Long): Unit = {
   require(0 <= from && from <= mid && mid <= to)
   require(a1.length == a2.length && a2.length == a3.length)
   require(mid <= a1.length.toLong * 8L && to <= a2.length.toLong * 8L)
@@ -410,7 +410,7 @@ def arrayBitRangesEqTransitive(a1: Array[Byte], a2: Array[Byte], a3: Array[Byte]
 
 
 @ghost @pure @opaque @inlineOnce
-def arrayBitEqImpliesRangesEqLemma(a: Array[Byte]): Unit = {
+def arrayBitEqImpliesRangesEqLemma(a: LArray[Byte]): Unit = {
   @ghost @pure @opaque @inlineOnce
   def rec(i: Long): Unit = {
     require(0 <= i && i <= a.length.toLong * 8)
@@ -423,7 +423,7 @@ def arrayBitEqImpliesRangesEqLemma(a: Array[Byte]): Unit = {
 }.ensuring(_ => arrayBitRangesEq(a, snapshot(a), 0, a.length.toLong * 8))
 
 @pure @opaque @inlineOnce @ghost
-def arrayBitRangesEqImpliesEq(a1: Array[Byte], a2: Array[Byte], from: Long, at: Long, to: Long): Unit = {
+def arrayBitRangesEqImpliesEq(a1: LArray[Byte], a2: LArray[Byte], from: Long, at: Long, to: Long): Unit = {
   require(0 <= from && from <= to)
   require(a1.length == a2.length)
   require(to <= a1.length.toLong * 8)
@@ -444,7 +444,7 @@ def arrayBitRangesEqImpliesEq(a1: Array[Byte], a2: Array[Byte], from: Long, at: 
 }.ensuring(_ => bitAt(a1, at) == bitAt(a2, at))
 
 @pure @opaque @inlineOnce @ghost
-def arrayBitRangesEqImpliesBitEq(a1: Array[Byte], a2: Array[Byte], from: Long, atByte: Int, to: Long): Unit = {
+def arrayBitRangesEqImpliesBitEq(a1: LArray[Byte], a2: LArray[Byte], from: Long, atByte: Int, to: Long): Unit = {
   require(0 <= from && from <= to)
   require(a1.length == a2.length)
   require(to <= a1.length.toLong * 8)
@@ -465,7 +465,7 @@ def arrayBitRangesEqImpliesBitEq(a1: Array[Byte], a2: Array[Byte], from: Long, a
 }.ensuring(_ => a1(atByte) == a2(atByte))
 
 @ghost @pure @opaque @inlineOnce
-def arrayBitRangesEqSlicedLemma(a1: Array[Byte], a2: Array[Byte], fromBit: Long, toBit: Long, fromSlice: Long, toSlice: Long): Unit = {
+def arrayBitRangesEqSlicedLemma(a1: LArray[Byte], a2: LArray[Byte], fromBit: Long, toBit: Long, fromSlice: Long, toSlice: Long): Unit = {
   require(a1.length <= a2.length)
   require(0 <= fromBit && fromBit <= toBit && toBit <= a1.length.toLong * 8)
   require(fromBit <= a1.length.toLong * 8)

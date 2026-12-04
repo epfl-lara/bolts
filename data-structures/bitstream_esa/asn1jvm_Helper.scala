@@ -44,7 +44,19 @@ import scala.annotation.targetName
    0x01, //    1 / 0000 0001 / x01
 )
 
-extension [T](arr: Array[T]) {
+extension [T](arr: LArray[T]) {
+   @pure
+   def length: Int = arr.isize
+
+   /** A copy of `arr` where the element at `i` is `v`, as `Array.updated`. */
+   @ghost @pure
+   def updated(i: Int, v: T): LArray[T] = {
+      require(0 <= i && i < arr.length)
+      val res = snapshot(arr)
+      res(i) = v
+      res
+   }.ensuring(res => res.toList() == arr.toList().updated(BigInt(i), v))
+
    def indexOf(elem: T): Int = {
       def rec(i: Int): Int = {
          require(0 <= i && i <= arr.length)
@@ -56,7 +68,7 @@ extension [T](arr: Array[T]) {
       rec(0)
    }
 
-   def sameElements(other: Array[T]): Boolean = arraySameElements(arr, other)
+   def sameElements(other: LArray[T]): Boolean = arraySameElements(arr, other)
 }
 
 // TODO: FIXME: To get around aliasing restriction, ideally we should do things differently
