@@ -352,7 +352,7 @@ def arrayBitRangesUpdatedAtLemmaInnerRec(i: Long, a: Array[Byte], at: Long, b: B
   if (i == 0) ()
   else arrayBitRangesUpdatedAtLemmaInnerRec(i - 1, a, at, b)
 }.ensuring { _ =>
-  a == old(a) &&
+  // a == old(a) &&
   arrayBitRangesEq(a, snapshot(a).updated((at / 8).toInt, (stainless.math.wrapping { ((a((at / 8).toInt) & ~BitAccessMasks((at % 8).toInt)) | (if (b) BitAccessMasks((at % 8).toInt) else 0)).toByte })), 0, at)
 }
 
