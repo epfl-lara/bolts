@@ -71,6 +71,31 @@ object BitStream {
          0 <= res && res <= bufLength.toLong * 8L
    )
 
+   /** The bit index as a `BigInt`, to index the bits of the buffer. It is computed from the `BigInt`s of the
+     * indices, as the solvers fail to prove that converting the `Long` of `bitIndex` gives the same value.
+     */
+   @ghost @pure
+   def bitIndexBigInt(currentByte: Int, currentBit: Int): BigInt =
+      8 * BigInt(currentByte) + BigInt(currentBit)
+
+   /** Writing the bit at the index of `w1`, as `appendBit` does, gives a buffer that `w1` is a prefix of. */
+   @ghost @pure @opaque @inlineOnce
+   def lemmaUpdatedBitIsPrefix(w1: BitStream, w2: BitStream, b: Boolean): Unit = {
+      require(validate_offset_bit(w1.buf.length.toLong, w1.currentByte.toLong, w1.currentBit.toLong))
+      require(w1.buf.length == w2.buf.length)
+      require(bitIndex(w2.buf.length, w2.currentByte, w2.currentBit) == bitIndex(w1.buf.length, w1.currentByte, w1.currentBit) + 1)
+      require({
+         val ob = w1.buf(w1.currentByte)
+         val nb = if b then (ob | BitAccessMasks(w1.currentBit)).toByte else (ob & (~BitAccessMasks(w1.currentBit))).toByte
+         w2.buf.toList() == w1.buf.toList().updated(BigInt(w1.currentByte), nb)
+      })
+      val nb = w2.buf(w1.currentByte)
+      val i = bitIndexBigInt(w1.currentByte, w1.currentBit)
+      lemmaByteToBitsWithBit(w1.buf(w1.currentByte), w1.currentBit, b, nb)
+      lemmaBytesToBitsUpdated(w1.buf.toList(), BigInt(w1.currentByte), nb, w1.currentBit, b)
+      ListUtils.lemmaTakeIsPrefixOfUpdated(bytesToBits(w1.buf.toList()), i, b)
+   }.ensuring(_ => w1.isPrefixOf(w2))
+
    @ghost @pure
    def readerFrom(w: BitStream, newCurrentBit: Int, newCurrentBytes: Int): BitStream = {
       require(invariant(w.currentBit, w.currentByte, w.buf.length))
@@ -403,11 +428,15 @@ case class BitStream private [asn1scala](
       }
    )
 
-   @pure
+   /** The bits of the buffer before `toBit`, the most significant bit of each byte first. */
+   @ghost @pure
+   def toListToBitIndex(toBit: BigInt): List[Boolean] = bytesToBits(buf.toList()).take(toBit)
+
+   @ghost @pure
    def isPrefixOf(b2: BitStream): Boolean = {
       buf.length == b2.buf.length &&
       BitStream.bitIndex(buf.length, currentByte, currentBit) <= BitStream.bitIndex(b2.buf.length, b2.currentByte, b2.currentBit ) &&
-      (buf.length != 0) ==> arrayBitRangesEq(buf, b2.buf, 0, BitStream.bitIndex(buf.length, currentByte, currentBit))
+      ListSpecs.isPrefix(toListToBitIndex(BitStream.bitIndexBigInt(currentByte, currentBit)), bytesToBits(b2.buf.toList()))
    }
 
    def resetBitIndex(): Unit = {
@@ -544,11 +573,11 @@ case class BitStream private [asn1scala](
       increaseBitIndex()
 
       ghostExpr {
-         arrayUpdatedAtPrefixLemma(oldThis.buf, currentByte, buf(currentByte))
          val w1 = oldThis
          val w2 = this
          check(w1.buf.length == w2.buf.length)
          check(BitStream.bitIndex(w2.buf.length, w2.currentByte, w2.currentBit) == BitStream.bitIndex(w1.buf.length, w1.currentByte, w1.currentBit) + 1 )
+         BitStream.lemmaUpdatedBitIsPrefix(w1, w2, b)
          check(w1.isPrefixOf(w2))
          val r = readerFrom(w2, w1.currentBit, w1.currentByte)
          val (r2Got, bGot) = r.readBitPure()
@@ -1309,15 +1338,7 @@ case class BitStream private [asn1scala](
       require(nBits >= 0)
       require(from < Long.MaxValue - nBits)
       require(from + nBits <= arr.length.toLong * 8L)
-      decreases(nBits)
-      if(nBits == 0) then
-         Nil()
-      else
-         val byteIndex = from / 8
-         val bitIndex = from % 8
-         val mask = BitAccessMasks(bitIndex.toInt)
-         val b = (arr(byteIndex.toInt).toRaw & mask) != 0
-         Cons(b, byteArrayBitContentToList(arr, from + 1, nBits - 1))
+      sliceOf(bytesToBits(arr.toArrayRaws.toList()), BigInt(from), BigInt(from) + BigInt(nBits))
    }
 
 
@@ -1340,23 +1361,8 @@ case class BitStream private [asn1scala](
       require(from1 < Long.MaxValue - nBits)
       require(from1 + nBits <= arr1.length.toLong * 8L)
       require(from2 + nBits <= arr2.length.toLong * 8L)
-      decreases(nBits)
-      if(nBits == 0) then
-         true
-      else
-         val byteIndex1 = from1 / 8
-         val bitIndex1 = from1 % 8
-         val byteIndex2 = from2 / 8
-         val bitIndex2 = from2 % 8
-         val mask1 = BitAccessMasks(bitIndex1.toInt)
-         val mask2 = BitAccessMasks(bitIndex2.toInt)
-         val b1 = (arr1(byteIndex1.toInt).toRaw & mask1) != 0
-         val b2 = (arr2(byteIndex2.toInt).toRaw & mask2) != 0
-         if b1 != b2 then
-            false
-         else
-            checkByteArrayBitContent(arr1, arr2, from1 + 1, from2 + 1, nBits - 1)
-   } 
+      byteArrayBitContentToList(arr1, from1, nBits) == byteArrayBitContentToList(arr2, from2, nBits)
+   }
 
    @opaque
    @ghost

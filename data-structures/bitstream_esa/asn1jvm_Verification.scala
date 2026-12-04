@@ -64,22 +64,64 @@ def bitEqAt(b1: Byte, b2: Byte, at: Int): Boolean = {
   (b1 & mask) == (b2 & mask)
 }
 
-@pure
+/** The bits of `b`, the most significant first, as `bitEqAt` indexes them. */
+@ghost @pure
+def byteToBits(b: Byte): List[Boolean] = {
+  Cons((b & 0x80) != 0, Cons((b & 0x40) != 0, Cons((b & 0x20) != 0, Cons((b & 0x10) != 0,
+  Cons((b & 0x08) != 0, Cons((b & 0x04) != 0, Cons((b & 0x02) != 0, Cons((b & 0x01) != 0, Nil()))))))))
+}.ensuring(res => res.size == 8)
+
+/** The bits of `l`, byte after byte, each byte as `byteToBits`. */
+@ghost @pure
+def bytesToBits(l: List[Byte]): List[Boolean] = {
+  decreases(l)
+  l match
+    case Nil() => Nil()
+    case Cons(b, t) => byteToBits(b) ++ bytesToBits(t)
+}.ensuring(res => res.size == 8 * l.size)
+
+/** Setting the bit `k` of `b` to `v`, as `appendBit` does, updates the bit `k` of its bits. */
+@ghost @pure @opaque @inlineOnce
+def lemmaByteToBitsWithBit(b: Byte, k: Int, v: Boolean, nb: Byte): Unit = {
+  require(0 <= k && k < 8)
+  require(nb == (if v then (b | BitAccessMasks(k)).toByte else (b & (~BitAccessMasks(k))).toByte))
+  ()
+}.ensuring(_ => byteToBits(nb) == byteToBits(b).updated(BigInt(k), v))
+
+/** Updating the byte `j` of `l` with `nb`, whose bits are those of `l(j)` with the bit `k` set to `v`, updates
+  * the bit `8 * j + k` of the bits of `l`.
+  */
+@ghost @pure @opaque @inlineOnce
+def lemmaBytesToBitsUpdated(l: List[Byte], j: BigInt, nb: Byte, k: Int, v: Boolean): Unit = {
+  require(0 <= j && j < l.size && 0 <= k && k < 8)
+  require(byteToBits(nb) == byteToBits(l(j)).updated(BigInt(k), v))
+  decreases(j)
+  l match
+    case Cons(h, t) =>
+      if j == 0 then ListUtils.lemmaUpdatedConcatLeft(byteToBits(h), bytesToBits(t), BigInt(k), v)
+      else
+        lemmaBytesToBitsUpdated(t, j - 1, nb, k, v)
+        ListUtils.lemmaUpdatedConcatRight(byteToBits(h), bytesToBits(t), 8 * (j - 1) + k, v)
+}.ensuring(_ => bytesToBits(l.updated(j, nb)) == bytesToBits(l).updated(8 * j + k, v))
+
+/** The elements of `l` from `from` (included) to `to` (excluded). Unlike `List.slice`, it has no precondition,
+  * so that the predicates below do not need to relate the bounds on `Int` and `Long` to the sizes of the lists.
+  */
+@ghost @pure
+def sliceOf[T](l: List[T], from: BigInt, to: BigInt): List[T] = l.drop(from).take(to - from)
+
+@ghost @pure
 def bitAt(arr: LArray[Byte], at: Long): Boolean = {
   require(0 <= at && at < arr.length.toLong * 8)
-  val byteIx = (at / 8).toInt
-  val bitIx = (at % 8).toInt
-  (arr(byteIx) & BitAccessMasks(bitIx)) != 0
+  bytesToBits(arr.toList())(BigInt(at))
 }
 
-@pure
+@ghost @pure
 def arrayRangesEq[T](a1: LArray[T], a2: LArray[T], from: Int, to: Int): Boolean = {
   require(0 <= from && from <= to)
   require(a1.length <= a2.length)
   require(to <= a1.length)
-  decreases(to - from)
-  if (from == to) true
-  else a1(from) == a2(from) && arrayRangesEq(a1, a2, from + 1, to)
+  sliceOf(a1.toList(), BigInt(from), BigInt(to)) == sliceOf(a2.toList(), BigInt(from), BigInt(to))
 }
 
 @pure @opaque @inlineOnce @ghost
@@ -231,23 +273,11 @@ def arrayRangesEqTransitive[T](a1: LArray[T], a2: LArray[T], a3: LArray[T], from
   rec(from)
 }.ensuring(_ => arrayRangesEq(a1, a3, from, mid))
 
-@pure
+@ghost @pure
 def arrayBitRangesEq(a1: LArray[Byte], a2: LArray[Byte], fromBit: Long, toBit: Long): Boolean = {
   require(a1.length <= a2.length)
   require(0 <= fromBit && fromBit <= toBit && toBit <= a1.length.toLong * 8)
-  (fromBit < toBit) ==> {
-    val (arrPrefixStart, arrPrefixEnd, fromBitIx, toBitIx) = arrayBitIndices(fromBit, toBit)
-    val restFrom = (fromBit % 8).toInt
-    val restTo = (toBit % 8).toInt
-    ((arrPrefixStart < arrPrefixEnd) ==> arrayRangesEq(a1, a2, arrPrefixStart, arrPrefixEnd)) && {
-      if (fromBitIx == toBitIx) {
-        byteRangesEq(a1(fromBitIx), a2(fromBitIx), restFrom, restTo)
-      } else {
-        byteRangesEq(a1(fromBitIx), a2(fromBitIx), restFrom, 8) &&
-        ((restTo != 0) ==> byteRangesEq(a1(toBitIx), a2(toBitIx), 0, restTo))
-      }
-    }
-  }
+  sliceOf(bytesToBits(a1.toList()), BigInt(fromBit), BigInt(toBit)) == sliceOf(bytesToBits(a2.toList()), BigInt(fromBit), BigInt(toBit))
 }
 
 @pure @opaque @inlineOnce @ghost
