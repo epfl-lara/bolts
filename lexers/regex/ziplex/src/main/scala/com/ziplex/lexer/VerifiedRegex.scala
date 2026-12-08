@@ -600,7 +600,7 @@ object VerifiedRegex {
       case ElementMatch(c)        => true
       case ElementSet(cs)         => true
       case ElementRange(from, to, ord) => ord.lteq(from, to)
-      case Star(r)                => !r.nullable && validRegex(r) 
+      case Star(r)                => validRegex(r) 
       case Union(rOne, rTwo)      => validRegex(rOne) && validRegex(rTwo)
       case Concat(rOne, rTwo)     => validRegex(rOne) && validRegex(rTwo)
       case EmptyExpr()            => true
