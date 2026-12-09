@@ -79,7 +79,7 @@ fi
 # Full functions list:
 #  --functions=MutableHashMap._,ListMap._,TupleListOpsGenK._,ListMapLemmas._,MutableMapInterface._,MemoisationRegex._,MemoisationZipper._,VerifiedRegex_,ZipperRegex._,VerifiedRegexMatcher._,Utils._,ListUtils._,SetUtils._,Types._,Vector._,IArray._,BalanceConcObj._,LexerInterface._,VerifiedLexer._,seqFromListBHdTlConstructive,emptySeq,singletonSeq,seqFromList,seqFromArray,Token._,Rule._,semiInverseBodyModEq,equivClassesBody,semiInverseModEq,equivClasses,TokenValueInjection._,ExampleAmyLexer._,ExamplePythonLexer._,ExampleJsonLexer._,JsonManipulationExample._
 
-export _JAVA_OPTIONS="-Xmx32g"
+export _JAVA_OPTIONS="-Xmx32g -Xss512M"
 
 SOURCES=(
 	src/main/scala/com/ziplex/lexer/VerifiedRegex.scala
