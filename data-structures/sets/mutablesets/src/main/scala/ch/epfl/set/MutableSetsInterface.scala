@@ -9,7 +9,7 @@ import stainless.lang.*
 import stainless.lang.StaticChecks.* // Comment out when using the OptimisedEnsuring object below
 
 object MutableSetInterface{
-  @mutable
+  @mutable @noeq
   trait MutableSet[V] {
     /**
      * Invariant for the datastructure
