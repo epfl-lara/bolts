@@ -1534,6 +1534,24 @@ object ZipperRegex {
     }
   }.ensuring(_ => zl.exists(c => VerifiedRegex.generalisedConcat(c.exprs) == r))
 
+  /** If the derivative of rInner in front of the context ct matches stl, then shd :: stl can be cut into a non-empty prefix matched by rInner
+    * and a suffix matched by ct, even if rInner is nullable
+    */
+  @ghost
+  @opaque
+  def lemmaZipperDownMatchesThenNonEmptyCut[C](rInner: Regex[C], ct: Context[C], shd: C, stl: List[C]): (List[C], List[C]) = {
+    require(validRegex(rInner))
+    require(matchZipper(derivationStepZipperDown(rInner, ct, shd), stl))
+    val z1 = derivationStepZipperDown(rInner, Context(List[Regex[C]]()), shd)
+    lemmaDerivativeStepZipperDownConcatCtxSameAsAppendTo(Context(List[Regex[C]]()), rInner, shd, ct)
+    lemmaConcatZipperMatchesStringThenFindConcatDefined(z1, ct, stl)
+    val cut = findConcatSeparationZippers(z1, Set(ct), Nil(), stl, stl).get
+    val subZ = Set(Context(List(rInner)))
+    SetUtils.lemmaFlatMapOnSingletonSet(subZ, Context(List(rInner)), (c: Context[C]) => derivationStepZipperUp(c, shd))
+    lemmaZipperConcatMatchesSameAsBothZippers(z1, derivationStepZipperUp(Context(List[Regex[C]]()), shd), cut._1)
+    (Cons(shd, cut._1), cut._2)
+  }.ensuring (res => !res._1.isEmpty && res._1 ++ res._2 == Cons(shd, stl) && matchZipper(Set(Context(List(rInner))), res._1) && matchZipper(Set(ct), res._2))
+
   /**
    * Main theorem to prove the equivalence between a regex and its corresponding zipper
    */
@@ -2071,6 +2089,7 @@ object ZipperRegex {
                     val derivDownZR1 = derivationStepZipperDown(rInner, Context(List(Star(rInner))), shd)
 
                     assert(zDeriv == derivDownZR1)
+                    if (rInner.nullable) lemmaZipperConcatMatchesSameAsBothZippers(derivDownZR1, zDerivUp, stl)
                     assert(matchZipper(zR1, s) == matchZipper(derivationStepZipper(zR1, shd), stl))
                     assert(matchZipper(zR1, s) == matchZipper(derivZR1, stl))
 
@@ -2114,12 +2133,9 @@ object ZipperRegex {
                     val subZR2Depth = zipperDepthTotal(List(Context(List(Star(rInner)))))
                     check(subZR2Depth == zlDepth) // Measure for subZR2 relies on the string size
                     assert(validRegex(r))
-                    assert(!rInner.nullable)
 
                     if(matchR(rR1, s)){
-                      lemmaExistCutMatchRandMatchRSpecEquivalentStar(rInner, s)
-                      lemmaFindConcatSeparationEquivalentToExists(rInner, Star(rInner), s)
-                      val (s1, s2) = findConcatSeparation(rInner, Star(rInner), Nil(), s, s).get
+                      val (s1, s2) = lemmaStarMatchesNonEmptyThenNonEmptyCut(rInner, s)
                       assert(s == s1 ++ s2)
                       assert(matchR(rInner, s1))
                       assert(matchR(Star(rInner), s2))
@@ -2138,10 +2154,7 @@ object ZipperRegex {
                     } else {
                       assert(!matchR(rR1, s))
                       if(matchZipper(z, s)){
-                        SetUtils.lemmaMapOnSingletonSet(subZR1, Context(List(rInner)), c => c.concat(Context(List(Star(rInner)))))
-                        assert(appendTo(subZR1, Context(List(Star(rInner)))) == Set(Context(List(rInner, Star(rInner)))))
-                        lemmaConcatZipperMatchesStringThenFindConcatDefined(subZR1, Context(List(Star(rInner))), s)
-                        val (s1, s2) = findConcatSeparationZippers(subZR1, subZR2, Nil(), s, s).get
+                        val (s1, s2) = lemmaZipperDownMatchesThenNonEmptyCut(rInner, Context(List(Star(rInner))), shd, stl)
                         assert(s == s1 ++ s2)
                         assert(matchZipper(subZR1, s1))
                         assert(matchZipper(subZR2, s2))
@@ -2284,7 +2297,7 @@ object ZipperRegex {
     SetUtils.lemmaFlatMapOnSingletonSet(zR1, Context(Cons(rInner, Cons(Star(rInner), tlExp))), (c: Context[C]) => derivationStepZipperUp(c, shd))
     val derivDownZR1 = derivationStepZipperDown(rInner, Context(Cons(Star(rInner), tlExp)), shd)
 
-    assert(derivZR1 == derivDownZR1)
+    if (rInner.nullable) lemmaZipperConcatMatchesSameAsBothZippers(derivDownZR1, zDerivUp, stl)
     assert(zDerivDown == derivDownZR1)
     assert(matchZipper(zR1, s) == matchZipper(derivationStepZipper(zR1, shd), stl))
     assert(matchZipper(zR1, s) == matchZipper(derivZR1, stl))
@@ -2376,7 +2389,7 @@ object ZipperRegex {
         lemmaFindConcatSeparationEquivalentToExists(rInner, Star(rInner), starMatched)
         lemmaExistCutMatchRandMatchRSpecEquivalentStar(rInner, starMatched)
         lemmaExistCutMatchRandMatchRSpecEquivalent(rInner, Star(rInner), starMatched)
-        val (starS1, starS2) = findConcatSeparation(rInner, Star(rInner), Nil(), starMatched, starMatched).get
+        val (starS1, starS2) = lemmaStarMatchesNonEmptyThenNonEmptyCut(rInner, starMatched)
         assert(starMatched == starS1 ++ starS2)
         ListUtils.lemmaConcatAssociativity(starS1, starS2, r2Matched)
         assert(starS1 ++ starS2 ++ r2Matched == s)
@@ -2399,7 +2412,6 @@ object ZipperRegex {
         assert(List(Context(Cons(Star(rInner), tlExp))) == zl)
         assert(zipperDepthTotal(List(Context(Cons(Star(rInner), tlExp)))) == zlDepth)
         assert(validRegex(Star(rInner)))
-        assert(!rInner.nullable)
         assert(matchR(rInner, starS1))
         assert(!starS1.isEmpty) // rInner is not nullable
         assert(s == starS1 ++ (starS2 ++ r2Matched))
@@ -2438,16 +2450,7 @@ object ZipperRegex {
         assert(matchZipper(z, s) == (matchZipper(zDerivDown, stl) || matchZipper(zDerivUpUp, stl)))
         if(matchZipper(zDerivDown, stl)){
           // Then we know that
-          assert(matchZipper(zR1, s))
-          assert(zR1 == Set(Context(Cons(rInner, Cons(Star(rInner), tlExp)))))
-
-          SetUtils.lemmaMapOnSingletonSet(subZR1, Context(List(rInner)), c => c.concat(Context(Cons(Star(rInner), tlExp))))
-          assert(appendTo(subZR1, Context(Cons(Star(rInner), tlExp))) == Set(Context(Cons(rInner, Cons(Star(rInner), tlExp)))))
-          assert(appendTo(subZR1, Context(Cons(Star(rInner), tlExp))) == zR1)
-
-          lemmaConcatZipperMatchesStringThenFindConcatDefined(subZR1, Context(Cons(Star(rInner), tlExp)), s)
-
-          val (s1, s2) = findConcatSeparationZippers(subZR1, subZR2, Nil(), s, s).get
+          val (s1, s2) = lemmaZipperDownMatchesThenNonEmptyCut(rInner, Context(Cons(Star(rInner), tlExp)), shd, stl)
           assert(s == s1 ++ s2)
           assert(matchZipper(subZR1, s1))
           assert(matchZipper(subZR2, s2))
@@ -2461,8 +2464,7 @@ object ZipperRegex {
           assert(List(Context(Cons(Star(rInner), tlExp))) == zl)
           assert(zipperDepthTotal(List(Context(Cons(Star(rInner), tlExp)))) == zlDepth)
           assert(matchR(rInner, s1))
-          assert(!rInner.nullable)
-          assert(!s1.isEmpty) // rInner is not nullable
+          assert(!s1.isEmpty)
           assert(s.size == s1.size + s2.size)
           check(s2.size < s.size) // Measure
           assert(Cons(Star(rInner), tlExp).forall(validRegex))
@@ -5217,15 +5219,6 @@ object VerifiedRegexMatcher {
           lemmaFindConcatSeparationEquivalentToExists(rInner, Star(rInner), s)
           val cut = findConcatSeparation(rInner, Star(rInner), Nil(), s, s)
           if (cut.isDefined) {
-            assert(!rInner.nullable)
-            assert(matchR(rInner, cut.get._1))
-            assert(!cut.get._1.isEmpty) // rInner is not nullable
-            assert(cut.get._1 ++ cut.get._2 == s)
-            assert(cut.get._1.size + cut.get._2.size == s.size)
-            check(cut.get._2.size < s.size)
-            check(regexDepth(rInner) < regexDepth(r))
-            mainMatchTheorem(rInner, cut.get._1)
-            mainMatchTheorem(Star(rInner), cut.get._2)
             if (!matchR(r, s)) {
               lemmaFindSeparationIsDefinedThenConcatMatches(rInner, Star(rInner), cut.get._1, cut.get._2, s)
               assert(matchR(Concat(rInner, Star(rInner)), cut.get._1 ++ cut.get._2))
@@ -5233,9 +5226,7 @@ object VerifiedRegexMatcher {
               assert(matchR(r, s))
               check(false)
             }
-            assert(Exists((cut: (List[C], List[C])) => cut._1 ++ cut._2 == s && matchR(rInner, cut._1) && matchR(Star(rInner), cut._2)))
-            val cutVal = pickWitness[(List[C], List[C])]((cut: (List[C], List[C])) => cut._1 ++ cut._2 == s && matchR(rInner, cut._1) && matchR(Star(rInner), cut._2))
-            assert(!rInner.nullable)
+            val cutVal = lemmaStarMatchesNonEmptyThenNonEmptyCut(rInner, s) // non-empty prefix, even if rInner is nullable
             assert(!cutVal._1.isEmpty)
             assert(cutVal._1 ++ cutVal._2 == s)
             assert(cutVal._1.size + cutVal._2.size == s.size)
@@ -5393,9 +5384,12 @@ object VerifiedRegexMatcher {
   @opaque
   def lemmaExistCutMatchRandMatchRSpecEquivalentStar[C](rInner: Regex[C], s: List[C]): Unit = {
     require(validRegex(rInner))
-    require(!rInner.nullable)
-    if (Exists((cut: (List[C], List[C])) => cut._1 ++ cut._2 == s && matchR(rInner, cut._1) && matchR(Star(rInner), cut._2))) {
-      val cut: (List[C], List[C]) = pickWitness[(List[C], List[C])]((cut: (List[C], List[C])) => cut._1 ++ cut._2 == s && matchR(rInner, cut._1) && matchR(Star(rInner), cut._2))
+    if (s.isEmpty) {
+      ()
+    } else if (Exists((cut: (List[C], List[C])) => cut._1 ++ cut._2 == s && matchR(rInner, cut._1) && matchR(Star(rInner), cut._2))) {
+      val anyCut: (List[C], List[C]) = pickWitness[(List[C], List[C])]((cut: (List[C], List[C])) => cut._1 ++ cut._2 == s && matchR(rInner, cut._1) && matchR(Star(rInner), cut._2))
+      lemmaStarApp(rInner, anyCut._1, anyCut._2)
+      val cut: (List[C], List[C]) = lemmaStarMatchesNonEmptyThenNonEmptyCut(rInner, s)
       assert(cut._1 ++ cut._2 == s)
       mainMatchTheorem(rInner, cut._1)
       mainMatchTheorem(Star(rInner), cut._2)
@@ -5417,8 +5411,8 @@ object VerifiedRegexMatcher {
       }
     }
 
-  }.ensuring(_ => Exists((cut: (List[C], List[C])) => cut._1 ++ cut._2 == s && matchR(rInner, cut._1) && matchR(Star(rInner), cut._2)) ==
-                  Exists((cut: (List[C], List[C])) => cut._1 ++ cut._2 == s && !cut._1.isEmpty && matchRSpec(rInner, cut._1) && matchRSpec(Star(rInner), cut._2)))
+  }.ensuring(_ => s.isEmpty || (Exists((cut: (List[C], List[C])) => cut._1 ++ cut._2 == s && matchR(rInner, cut._1) && matchR(Star(rInner), cut._2)) ==
+                  Exists((cut: (List[C], List[C])) => cut._1 ++ cut._2 == s && !cut._1.isEmpty && matchRSpec(rInner, cut._1) && matchRSpec(Star(rInner), cut._2))))
 
 
   def findLongestMatchWithZipper[C](r: Regex[C], input: List[C]): (List[C], List[C]) = {
@@ -5782,7 +5776,7 @@ object VerifiedRegexMatcher {
           assert(findConcatSeparation(rInner, Star(rInner), Nil(), s, s).isDefined)
           val r1 = rInner
           val r2 = Star(rInner)
-          val (s1, s2) = findConcatSeparation(rInner, Star(rInner), Nil(), s, s).get
+          val (s1, s2) = lemmaStarMatchesNonEmptyThenNonEmptyCut(rInner, s)
           assert(matchR(rInner, s1))
           assert(matchR(Star(rInner), s2))
           lemmaRemoveUselessConcatSound(rInner, s1)
@@ -5880,7 +5874,7 @@ object VerifiedRegexMatcher {
             ()
           } else {
             assert(findConcatSeparation(removeUselessConcat(rInner), Star(removeUselessConcat(rInner)), Nil(), s, s).isDefined)
-            val (s1, s2) = findConcatSeparation(removeUselessConcat(rInner), Star(removeUselessConcat(rInner)), Nil(), s, s).get
+            val (s1, s2) = lemmaStarMatchesNonEmptyThenNonEmptyCut(removeUselessConcat(rInner), s)
             assert(matchR(removeUselessConcat(rInner), s1))
             assert(matchR(Star(removeUselessConcat(rInner)), s2))
             lemmaRemoveUselessConcatSound(rInner, s1)
@@ -5991,7 +5985,7 @@ object VerifiedRegexMatcher {
             assert(findConcatSeparation(rInner, Star(rInner), Nil(), s, s).isDefined)
             val r1 = rInner
             val r2 = Star(rInner)
-            val (s1, s2) = findConcatSeparation(rInner, Star(rInner), Nil(), s, s).get
+            val (s1, s2) = lemmaStarMatchesNonEmptyThenNonEmptyCut(rInner, s)
             assert(matchR(rInner, s1))
             assert(matchR(Star(rInner), s2))
             lemmaSimplifySound(rInner, s1)
@@ -6113,7 +6107,7 @@ object VerifiedRegexMatcher {
                 lemmaFindConcatSeparationEquivalentToExists(simplify(rInner), Star(simplify(rInner)), s)
                 lemmaExistCutMatchRandMatchRSpecEquivalentStar(simplify(rInner), s)
                 assert(findConcatSeparation(simplify(rInner), Star(simplify(rInner)), Nil(), s, s).isDefined)
-                val (s1, s2) = findConcatSeparation(simplify(rInner), Star(simplify(rInner)), Nil(), s, s).get
+                val (s1, s2) = lemmaStarMatchesNonEmptyThenNonEmptyCut(simplify(rInner), s)
                 assert(matchR(simplify(rInner), s1))
                 assert(matchR(Star(simplify(rInner)), s2))
                 lemmaSimplifySound(rInner, s1)
@@ -7075,6 +7069,19 @@ object VerifiedRegexMatcher {
       case Nil() => ()
     }
   }.ensuring (_ => s.isEmpty || matchR(Concat(r, Star(r)), s))
+
+  /** A non-empty string matched by Star(r) can be cut into a non-empty prefix matched by r and a suffix matched by Star(r), even if r is nullable */
+  @ghost
+  @opaque
+  def lemmaStarMatchesNonEmptyThenNonEmptyCut[C](r: Regex[C], s: List[C]): (List[C], List[C]) = {
+    require(validRegex(Star(r)))
+    require(!s.isEmpty)
+    require(matchR(Star(r), s))
+    assert(derivativeStep(Star(r), s.head) == Concat(derivativeStep(r, s.head), Star(r)))
+    lemmaConcatAcceptsStringThenFindSeparationIsDefined(derivativeStep(r, s.head), Star(r), s.tail)
+    val cut = findConcatSeparation(derivativeStep(r, s.head), Star(r), Nil(), s.tail, s.tail).get
+    (Cons(s.head, cut._1), cut._2)
+  }.ensuring (res => !res._1.isEmpty && res._1 ++ res._2 == s && matchR(r, res._1) && matchR(Star(r), res._2))
 
   @ghost
   @opaque
