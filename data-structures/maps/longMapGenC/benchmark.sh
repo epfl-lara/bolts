@@ -15,5 +15,5 @@ stainless-dotty\
   --functions=main,defaultEntry,cpuMillis,key,absentKey,insertAll,lookupAll,lookupAllAbsent,removeAll "$@"
 
 # -fwrapv: the map relies on integer overflows wrapping around, which is undefined behaviour in C otherwise
-gcc -std=c99 -O2 -fwrapv -o longMapGenCBenchmark longMapGenCBenchmark.c
+gcc -std=c99 -O3 -fwrapv -o longMapGenCBenchmark longMapGenCBenchmark.c
 ./longMapGenCBenchmark
