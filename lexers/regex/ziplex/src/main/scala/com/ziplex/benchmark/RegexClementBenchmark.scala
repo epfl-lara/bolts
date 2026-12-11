@@ -26,10 +26,10 @@ import com.ziplex.lexer.example.RegexUtils.*
   *   p02 [0-9]+               p12 (abcdefghij)+
   *   p03 [a-z0-9]+            p13 [a-c]+[d-f]+[g-i]+
   *   p04 [a-z]+@[a-z]+        p14 ([a-z][0-9])+
-  *   p05 (foo|bar|baz)+       p15 (a*)*     encoded as (a+)*     (same language, the matcher requires Star bodies to be non-nullable)
+  *   p05 (foo|bar|baz)+       p15 (a*)* 
   *   p06 (cat|dog|bird|fish)+ p16 (a+)+
   *   p07 (abc)+               p17 (a|aa)+
-  *   p08 (ab|cd|ef)+          p18 (a*b*)*   encoded as (a+|b+)*  (same language, the matcher requires Star bodies to be non-nullable)
+  *   p08 (ab|cd|ef)+          p18 (a*b*)*  
   *   p09 (x|y|z)+             p19 ((a+)+)+
   *
   * Each pattern is benchmarked in two variants, matched against the same inputs:
@@ -372,10 +372,10 @@ object RegexClementBenchmarkUtils {
     /* p12 */ "abcdefghij".r.+,
     /* p13 */ "abc".anyOf.+ ~ "def".anyOf.+ ~ "ghi".anyOf.+,
     /* p14 */ (az.anyOf ~ digitsString.anyOf).+,
-    /* p15 */ "a".r.+.*,
+    /* p15 */ "a".r.*.*,
     /* p16 */ "a".r.+.+,
     /* p17 */ ("a" | "aa").+,
-    /* p18 */ ("a".r.+ | "b".r.+).*,
+    /* p18 */ ("a".r.* | "b".r.*).*,
     /* p19 */ "a".r.+.+.+,
   )
 
@@ -392,14 +392,14 @@ object RegexClementBenchmarkUtils {
     /* p08 */ unionOfWords(Seq("ab", "cd", "ef")).+,
     /* p09 */ range('x', 'z').+,
     /* p10 */ "a".r.* ~ "b".r.* ~ "c".r.*,
-    /* p11 */ range('a', 'p').+,
+    /* p11 */ union("abcdefghijklmnop".map(_.r)).+,
     /* p12 */ "abcdefghij".r.+,
     /* p13 */ range('a', 'c').+ ~ range('d', 'f').+ ~ range('g', 'i').+,
     /* p14 */ (range('a', 'z') ~ range('0', '9')).+,
-    /* p15 */ "a".r.+.*,
+    /* p15 */ "a".r.*.*,
     /* p16 */ "a".r.+.+,
     /* p17 */ ("a" | "aa").+,
-    /* p18 */ ("a".r.+ | "b".r.+).*,
+    /* p18 */ ("a".r.* | "b".r.*).*,
     /* p19 */ "a".r.+.+.+,
   )
 
