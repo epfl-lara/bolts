@@ -1004,6 +1004,8 @@ object MutableLongMap {
       if (i < size) lemmaFilled0ArrayIsAllZero(size, i + 1)
     }.ensuring(_ => allZero(Array.fill(size)(0L), i))
 
+    // GenC inlines it, so that the arrays are created in the caller: GenC does not support returning arrays
+    @cCode.inline
     def getNewLongMapFixedSize[V: ClassTag](mask: Int, defaultEntry: Long => V): LongMapFixedSize[V] = {
       require(validMask(mask))
       val defaultValue = defaultEntry(0L)
