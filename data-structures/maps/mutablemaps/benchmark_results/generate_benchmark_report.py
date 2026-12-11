@@ -9,6 +9,9 @@ scenario (time against the number of looked-up keys), the ratio verified / stand
 the tables of the measurements. `--summary` also writes a short Markdown summary (for the GitHub
 job summary). Only the Python standard library is needed; a group without results is reported as
 missing instead of failing, so that a partial run still gives a report.
+
+If <results_dir> also holds longmap_genc.json, written by ../../longMapGenC/run_benchmarks.sh, the report
+ends with the times of LongMapFixedSize compiled to C with GenC, on the JVM, and of a hand-written C table.
 """
 
 from __future__ import annotations
@@ -308,7 +311,7 @@ document.querySelectorAll('svg.plot').forEach(svg=>{
 """
 
 
-def render_html(groups: list[dict], info: dict) -> str:
+def render_html(groups: list[dict], info: dict, genc: dict | None = None) -> str:
     chart_data = {}
     body = []
 
@@ -413,14 +416,83 @@ def render_html(groups: list[dict], info: dict) -> str:
         f'<style>{CSS}</style></head>\n<body><main>\n'
         '<header><h1>data-structures/maps/mutablemaps — verified maps against the Scala standard library</h1>'
         f'<div class="meta">{esc(" · ".join(x for x in meta if x))}<br>{esc(" · ".join(str(x) for x in machine if x))}</div></header>\n'
-        + "\n".join(body) + "\n" + notes +
+        + "\n".join(body) + "\n" + render_genc_html(genc) + "\n" + notes +
         '\n</main>\n<div class="tip" id="tip" hidden></div>\n'
         f'<script>const D={json.dumps(chart_data, separators=(",", ":")).replace("</", "<\\/")};{JS}</script>\n</body></html>\n')
 
 
+# --------------------------------------------------------------------------------------------- GenC
+
+GENC_FILE = "longmap_genc.json"
+GENC_TITLE = "LongMapFixedSize compiled to C with GenC"
+GENC_OPERATIONS = [("insert_ms", "Insertions"), ("lookup_ms", "Lookups of present keys"),
+                   ("lookup_absent_ms", "Lookups of absent keys"), ("remove_ms", "Removals")]
+
+
+def load_genc(results_dir: Path) -> dict | None:
+    """The results of ../../longMapGenC/run_benchmarks.sh, or None if it did not run."""
+    path = results_dir / GENC_FILE
+    if not path.is_file() or path.stat().st_size == 0:
+        return None
+    try:
+        return json.loads(path.read_text())
+    except ValueError:
+        return None
+
+
+def genc_rows(genc: dict) -> tuple[list[str], list[list[str]]]:
+    """Header and rows of the table: one row per benchmark, the time per operation of each kind in ns."""
+    operations = genc.get("operations") or 0
+    jvm = next((v for v in genc.get("variants", []) if v.get("id") == "jvm" and v.get("status") == "ok"), None)
+    header = ["Benchmark"] + [f"{title} · ns/op" for _, title in GENC_OPERATIONS] + ["Time / JVM"]
+    rows = []
+    for v in genc.get("variants", []):
+        if v.get("status") != "ok" or not operations:
+            rows.append([v.get("label", v.get("id", "?"))] + ["failed"] * len(GENC_OPERATIONS) + ["–"])
+            continue
+        cells = [f'{v[key] * 1e6 / operations:.1f}' for key, _ in GENC_OPERATIONS]
+        ratio = geomean([v[key] / jvm[key] for key, _ in GENC_OPERATIONS if jvm[key] > 0 and v[key] > 0]) if jvm else None
+        rows.append([v.get("label", v["id"])] + cells + [fmt_ratio(ratio)])
+    return header, rows
+
+
+def genc_what(genc: dict) -> str:
+    return (f'{genc.get("rounds", "?")} rounds of {genc.get("keys", "?"):,} insertions, lookups, lookups of absent keys and removals '
+            f'on a map of 2¹⁶ slots. C compiled with gcc {genc.get("gcc_flags", "")}; '
+            'the JVM times are those of the last repetitions of the workload in one JVM.')
+
+
+def render_genc_html(genc: dict | None) -> str:
+    if genc is None:
+        return ""
+    header, rows = genc_rows(genc)
+    head = "".join(f'<th{"" if i == 0 else ' class="n"'}>{esc(h)}</th>' for i, h in enumerate(header))
+    body = "".join("<tr>" + "".join(f'<td{"" if i == 0 else ' class="n"'}>{esc(c)}</td>' for i, c in enumerate(r)) + "</tr>" for r in rows)
+    warning = "" if genc.get("checksums_agree", True) else '<div class="missing">The checksums of the benchmarks differ: they did not read the same values.</div>'
+    tools = " · ".join(x for x in [genc.get("gcc", ""), f'Stainless {genc["stainless"]}' if genc.get("stainless") else ""] if x)
+    return (f'<section><h2>{esc(GENC_TITLE)}</h2><p class="what">{esc(genc_what(genc))} Lower is better; the last column is the '
+            f'geometric mean over the 4 operations of the time divided by the time on the JVM. {esc(tools)}</p></section>'
+            f'{warning}<details open><summary>Measurements · {esc(GENC_TITLE)}</summary><div class="tbl"><table><thead><tr>{head}</tr></thead>'
+            f'<tbody>{body}</tbody></table></div></details>')
+
+
+def render_genc_summary(genc: dict | None) -> list[str]:
+    if genc is None:
+        return []
+    header, rows = genc_rows(genc)
+    lines = [f"### {GENC_TITLE}", "", genc_what(genc), ""]
+    lines.append("| " + " | ".join(header) + " |")
+    lines.append("|---|" + "---:|" * (len(header) - 1))
+    lines += ["| " + " | ".join(r) + " |" for r in rows]
+    if not genc.get("checksums_agree", True):
+        lines += ["", "The checksums of the benchmarks differ: they did not read the same values."]
+    lines.append("")
+    return lines
+
+
 # --------------------------------------------------------------------------------------------- Markdown
 
-def render_summary(groups: list[dict], info: dict) -> str:
+def render_summary(groups: list[dict], info: dict, genc: dict | None = None) -> str:
     lines = ["## mutablemaps benchmarks", ""]
     if info:
         lines += [f'{info.get("profile", "?")} profile · commit `{info.get("commit", "?")}` · total {fmt_duration(info.get("total_seconds"))} · '
@@ -439,6 +511,7 @@ def render_summary(groups: list[dict], info: dict) -> str:
             lines.append(f'| {c["title"]} | ' + " | ".join(fmt_ratio(geomean([r for _, r in c["ratios"].get(s["key"], [])])) for s in others) + " |")
         lines.append("| **All** | " + " | ".join(f'**{fmt_ratio(geomean(g["ratios_all"].get(s["key"], [])))}**' for s in others) + " |")
         lines.append("")
+    lines += render_genc_summary(genc)
     lines += ["The charts and all the measurements are in the HTML report of the run artifacts.", ""]
     return "\n".join(lines)
 
@@ -456,14 +529,15 @@ def main() -> int:
     info_path = args.results_dir / "run-info.json"
     info = json.loads(info_path.read_text()) if info_path.is_file() else {}
     groups = build(args.results_dir)
+    genc = load_genc(args.results_dir)
 
     output = args.output or args.results_dir / "benchmark-report.html"
-    output.write_text(render_html(groups, info), encoding="utf-8")
+    output.write_text(render_html(groups, info, genc), encoding="utf-8")
     print(f"Report written to {output}")
     if args.summary:
-        args.summary.write_text(render_summary(groups, info), encoding="utf-8")
+        args.summary.write_text(render_summary(groups, info, genc), encoding="utf-8")
         print(f"Summary written to {args.summary}")
-    if not any(g["found"] for g in groups):
+    if not any(g["found"] for g in groups) and genc is None:
         print("No benchmark results found.", file=sys.stderr)
         return 1
     return 0
