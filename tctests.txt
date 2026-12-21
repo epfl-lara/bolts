@@ -8,7 +8,6 @@ data-structures/amortized-queue1
 data-structures/amortized-queue2
 data-structures/maps/mutablemaps
 data-structures/sets/mutablesets
-data-structures/bitstream_esa/
 data-structures/lisp
 data-structures/arrays/sorted-array
 data-structures/trees/concrope

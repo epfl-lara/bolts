@@ -30,6 +30,7 @@ import stainless.proof.check
 
 object MutableMapInterface{
   @mutable
+  @noeq
   trait MutLongMap[V: ClassTag] {
     /**
      * Invariant for the datastructure
@@ -92,6 +93,7 @@ object MutableMapInterface{
   }
 
   @mutable
+  @noeq
   trait MutableMap[K, V] {
     import com.mutablemaps.map.ListMap
     /**

@@ -1,0 +1,1 @@
+JAVA_OPTS="-Xss512M" stainless-dotty --config-file=stainless.conf *.scala

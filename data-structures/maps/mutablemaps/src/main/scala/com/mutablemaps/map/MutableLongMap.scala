@@ -1051,6 +1051,20 @@ object MutableLongMap {
 
   object LongMapFixedSize {
 
+    @ghost def allZero(a: Array[Long], i: Int): Boolean = {
+      require(0 <= i && i <= a.length)
+      decreases(a.length - i)
+      i == a.length || (a(i) == 0L && allZero(a, i + 1))
+    }
+
+    @ghost @opaque def lemmaFilled0ArrayIsAllZero(size: Int, i: Int): Unit = {
+      require(0 <= i && i <= size)
+      decreases(size - i)
+      if (i < size) lemmaFilled0ArrayIsAllZero(size, i + 1)
+    }.ensuring(_ => allZero(Array.fill(size)(0L), i))
+
+    // GenC inlines it, so that the arrays are created in the caller: GenC does not support returning arrays
+    @cCode.inline
     def getNewLongMapFixedSize[V: ClassTag](mask: Int, defaultEntry: Long => V): LongMapFixedSize[V] = {
       require(validMask(mask))
       val defaultValue = defaultEntry(0L)
@@ -1065,6 +1079,7 @@ object MutableLongMap {
         _values = Array.fill(mask + 1)(defaultValue),
         _vacant = 0
       )
+      ghostExpr(lemmaFilled0ArrayIsAllZero(mask + 1, 0))
       ghostExpr(LongMapFixedSize.lemmaArrayCountValidKeysOfFilled0ArrayIs0(res._keys, 0, mask + 1))
 
       ghostExpr(LongMapFixedSize.lemmaArrayForallSeekEntryOrOpenFoundAlwaysTrueFor0Array(res._keys, mask, 0))
@@ -5187,8 +5202,8 @@ object MutableLongMap {
     def lemmaArrayForallSeekEntryOrOpenFoundAlwaysTrueFor0Array(_keys: Array[Long], mask: Int, i: Int): Unit = {
       require(validMask(mask))
       require(_keys.length == mask + 1)
-      require(_keys == Array.fill(mask + 1)(0L))
       require(i >= 0 && i <= _keys.length)
+      require(allZero(_keys, i))
       decreases(_keys.length - i)
 
       if (i < _keys.length) {
@@ -8459,7 +8474,7 @@ object MutableLongMap {
       require(a.length < Integer.MAX_VALUE)
       require(i >= 0 && i <= a.length)
       require(a.length == size)
-      require(a == Array.fill(size)(0L))
+      require(allZero(a, i))
       decreases(size - i)
       if (i != size) {
         assert(a(i) == 0)
@@ -8475,8 +8490,8 @@ object MutableLongMap {
     def lemmaArrayNoDuplicatesInAll0Array(a: Array[Long], from: Int, size: Int, acc: List[Long] = Nil[Long]()): Unit = {
       require(a.length == size)
       require(size < Integer.MAX_VALUE)
-      require(a == Array.fill(size)(0L))
       require(from >= 0 && from <= a.length)
+      require(allZero(a, from))
       require(!acc.contains(0) && !acc.contains(Long.MinValue))
       require(ListOps.noDuplicate(acc))
       decreases(size - from)

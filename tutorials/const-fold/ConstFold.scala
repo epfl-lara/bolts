@@ -48,11 +48,13 @@ object ConstFold:
       case Mul(e1, e2) => Mul(mirror(e2)(anyCtx), mirror(e1)(anyCtx))
   }.ensuring(evaluate(anyCtx, _) == evaluate(anyCtx,e))
 
+  @noeq
   abstract class SoundSimplifier:
     def apply(e: Expr, anyCtx: Env): Expr = {
       AbstractMethodBody[Expr]()
     }.ensuring(evaluate(anyCtx,_) == evaluate(anyCtx,e))
-  
+  end SoundSimplifier
+
   val mirSimp = new SoundSimplifier:
     override def apply(e: Expr, anyCtx: Env) = mirror(e)(anyCtx)
   
