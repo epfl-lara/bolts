@@ -12,6 +12,7 @@ import com.mutablemaps.map.MutableHashMap
 import com.mutablemaps.map.Hashable
 import com.mutablemaps.map.ListMap
 import com.mutablemaps.map.TupleListOpsGenK
+import ch.epfl.set.ListSet.ListSet
 
 object MutableHashSet {
   /** Helper method to create a new empty HashSet
@@ -54,7 +55,7 @@ final case class MutableHashSet[V](private val underlying: MutableMap[V, Unit]) 
         }
       })
       res
-    }.ensuring(res => valid && (if (res) then abstractSet.contains(v) && (abstractSet == old(this).abstractSet + v) else abstractSet == old(this).abstractSet))
+    }.ensuring(res => valid && (if (res) then abstractSet.contains(v) && abstractSet.eq(old(this).abstractSet + v) else abstractSet.eq(old(this).abstractSet)))
 
     override def remove(v: V): Boolean = {
       require(valid)
@@ -69,7 +70,7 @@ final case class MutableHashSet[V](private val underlying: MutableMap[V, Unit]) 
         }
       })
       res
-    }.ensuring(res => valid && (if (res) then abstractSet == old(this).abstractSet - v else abstractSet == old(this).abstractSet))
+    }.ensuring(res => valid && (if (res) then abstractSet.eq(old(this).abstractSet - v) else abstractSet.eq(old(this).abstractSet)))
 
     override def isEmpty: Boolean = {
       require(valid)
@@ -78,9 +79,9 @@ final case class MutableHashSet[V](private val underlying: MutableMap[V, Unit]) 
 
     @ghost
     @pure
-    override  def abstractSet: Set[V] = {
+    override def abstractSet: ListSet[V] = {
       require(valid)
-      underlying.abstractMap.keys().content
+      ListSet(underlying.abstractMap.keys())
     }
 
 end MutableHashSet
