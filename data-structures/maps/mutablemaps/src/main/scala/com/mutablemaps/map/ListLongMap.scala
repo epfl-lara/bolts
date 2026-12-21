@@ -682,6 +682,40 @@ object TupleListOps {
 
   @opaque
   @inlineOnce
+  def lemmaInsertStrictlySortedKeysContent[B](
+      l: List[(Long, B)],
+      newKey: Long,
+      newValue: B
+  ): Unit = {
+    require(invariantList(l))
+    decreases(l)
+
+    l match {
+      case Cons(head, tl) if (head._1 < newKey) =>
+        lemmaInsertStrictlySortedKeysContent(tl, newKey, newValue)
+      case _ => ()
+    }
+  }.ensuring(_ =>
+    getKeysList(insertStrictlySorted(l, newKey, newValue)).content == getKeysList(l).content ++ Set(newKey)
+  )
+
+  @opaque
+  @inlineOnce
+  def lemmaGetKeysListContainsIffContainsKey[B](
+      l: List[(Long, B)],
+      key: Long
+  ): Unit = {
+    require(invariantList(l))
+    decreases(l)
+
+    l match {
+      case Cons(head, tl) => lemmaGetKeysListContainsIffContainsKey(tl, key)
+      case Nil()          => ()
+    }
+  }.ensuring(_ => getKeysList(l).contains(key) == containsKey(l, key))
+
+  @opaque
+  @inlineOnce
   def lemmaNotContainsKeyThenNotContainsTuple[B](
       @induct l: List[(Long, B)],
       key: Long,
@@ -1012,4 +1046,20 @@ object ListLongMapLemmas {
       (key, value)
     ) == (lm + (key, value)).toList.content
   )
+
+  @opaque
+  @inlineOnce
+  def addKeysContent[B](
+      lm: ListLongMap[B],
+      key: Long,
+      value: B
+  ): Unit = {
+    TupleListOps.lemmaInsertStrictlySortedKeysContent(lm.toList, key, value)
+  }.ensuring(_ => (lm + (key, value)).keys().content == lm.keys().content ++ Set(key))
+
+  @opaque
+  @inlineOnce
+  def keysContainsIffContains[B](lm: ListLongMap[B], key: Long): Unit = {
+    TupleListOps.lemmaGetKeysListContainsIffContainsKey(lm.toList, key)
+  }.ensuring(_ => lm.keys().contains(key) == lm.contains(key))
 }

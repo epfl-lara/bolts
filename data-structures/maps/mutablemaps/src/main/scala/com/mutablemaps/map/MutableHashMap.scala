@@ -51,8 +51,7 @@ object MutableHashMap {
       val underlying: Cell[LongMap[List[(K, V)]]],
       val hashF: Hashable[K],
       var _size: Int,
-      val defaultValue: K => V,
-      var keys: List[K] = Nil[K]()
+      val defaultValue: K => V
   ) extends MutableMap[K, V] {
 
     @pure
@@ -135,7 +134,6 @@ object MutableHashMap {
       require(valid)
       @ghost val oldMap = map
       @ghost val oldLongListMap = underlying.v.map
-      @ghost val oldKeyList = keys
 
       val contained = contains(key)
       val res = if (contained) {
@@ -159,28 +157,9 @@ object MutableHashMap {
             check(underlying.v.map.toList.forall((k, v) => noDuplicateKeys(v)))
             check(allKeysSameHashInMap(underlying.v.map, hashF)) 
             check(map.eq(oldMap + (key, v)))
-
-            // this.map.keys().forall(k => keysList.contains(k))
-            ListMapLemmas.lemmaEqMapSameKeysSet(oldMap + (key, v), map)
-            assert(this.map.keys().content == oldMap.keys().content + key)
-            assert(oldMap.keys().content.contains(key))
-            assert(oldMap.keys().content + key == oldMap.keys().content)
-            assert(this.map.keys().content == oldMap.keys().content)
-            val keysList = this.keys
-            TupleListOpsGenK.lemmaForallSubsetKeys(this.map.keys(), oldMap.keys(), k => keysList.contains(k))
-            assert(this.map.keys().forall(k => keysList.contains(k)))
-            ListSpecs.forallContained(this.map.keys(), k => keysList.contains(k), key)
-
-            check(keys.contains(key))
-            check(valid)
           } else {
-            // this.map.keys().forall(k => keysList.contains(k))
-            val keysList = this.keys
-            ListSpecs.forallContained(this.map.keys(), k => keysList.contains(k), key)
-            check(keys.contains(key))
             check(valid)
             check(map == oldMap)
-            check(valid)
           }
         })
         if (res && !contained) then _size += 1
@@ -192,10 +171,6 @@ object MutableHashMap {
         // Either currentBucket is empty, or it does not contain the key
         val newBucket = Cons((key, v), currentBucket)
         val res = underlying.v.update(hash, newBucket)
-
-        if (res && !contained) then 
-          _size += 1
-          keys = Cons(key, keys)
 
         ghostExpr({
           if (res) {
@@ -212,28 +187,13 @@ object MutableHashMap {
             ListMapLemmas.lemmaEquivalentThenSameContains(map, oldMap + (key, v), key)
             check((oldMap + (key, v)).contains(key))
             check(map.contains(key))
-            check(keys.contains(key))
-            check(simpleValid)
-            val keysList = this.keys
-            ListMapLemmas.lemmaEqMapSameKeysSet(oldMap + (key, v), map)
-            assert(this.map.keys().content == oldMap.keys().content + key)
-            check(oldMap.keys().forall(k => oldKeyList.contains(k)))
-            ListSpecs.forallContainsSubset(oldMap.keys(), oldKeyList)
-            assert(oldMap.keys().content.subsetOf(oldKeyList.content))
-            assert(oldKeyList.content.subsetOf(keysList.content))
-            ListSpecs.subsetContains(oldMap.keys(), keysList)
-            check(oldMap.keys().forall(k => keysList.contains(k)))
-            assert(keysList.content == oldKeyList.content + key)
-            assert(this.map.keys().content.subsetOf(keysList.content))
-            ListSpecs.subsetContains(this.map.keys(), keysList)
-            check(this.map.keys().forall(k => keysList.contains(k)))
-            check(valid)
           } else {
             check(valid)
             check(map == oldMap)
           }
         })
 
+        if (res && !contained) then _size += 1
         res
       }
       res
@@ -269,17 +229,10 @@ object MutableHashMap {
             lemmaChangeOneBucketByAValidOnePreservesForallNoDuplicatesAndHash(oldLongListMap, hash, newBucket, hashF)
             check(underlying.v.map.toList.forall((k, v) => noDuplicateKeys(v)))
             check(allKeysSameHashInMap(underlying.v.map, hashF))
+            check(valid)
             check(oldMap.contains(key))
             lemmaChangeOneBucketToRemoveAKeyRemoveThisKeyInGenMap(oldLongListMap, hash, newBucket, key, hashF)
             check(map.eq(oldMap - key))
-            ListMapLemmas.lemmaEqMapSameKeysSet(oldMap - key, map)
-            assert(this.map.keys().content == oldMap.keys().content - key)
-            val keysList = this.keys
-            ListSpecs.forallContainsSubset(oldMap.keys(), keysList)
-            assert(this.map.keys().content.subsetOf(keysList.content))
-            ListSpecs.subsetContains(this.map.keys(), keysList)
-
-            check(valid)
           } else {
             check(valid)
             check(map == oldMap)
@@ -290,45 +243,30 @@ object MutableHashMap {
 
     }.ensuring (res => valid && (if (res) map.eq(old(this).map - key) else map.eq(old(this).map)))
 
+    /** Returns the keys of the map, each exactly once, in no particular order. Linear in the size of the underlying array plus the number of keys.
+      */
+    @pure
     override def getKeys(): List[K] = {
       require(valid)
-      filterKeys(keys)
-    }.ensuring(res => valid && ListSpecs.noDuplicate(res) && res.content == map.keys().content)
+      val hashes = underlying.v.getKeys()
+      ghostExpr(lemmaSubsetOfKeysThenAllHashesIn(hashes, underlying.v.map))
+      val res = getKeysFromHashes(hashes, Nil[K]())
+      ghostExpr(lemmaKeysFromHashesAreTheKeys(underlying.v.map, hashes, hashF))
+      res
+    }.ensuring (res => valid && ListSpecs.noDuplicate(res) && res.content == map.keys().content)
 
+    /** Adds to `acc` the keys of the buckets of the given hashes.
+      */
     @pure
-    def filterKeys(l: List[K], acc: List[K] = Nil()): List[K] = {
+    def getKeysFromHashes(hashes: List[Long], acc: List[K]): List[K] = {
       require(valid)
-      require({
-        val aMap = map
-        acc.forall(k => aMap.contains(k))
-      })
-      require({
-        val aMap = map
-        map.keys().content.subsetOf(l.content ++ acc.content)
-      })
-      decreases(l)
-      @ghost val aMap = map
-      l match {
-        case Cons(hd, tl) if this.contains(hd) && !acc.contains(hd) => 
-          val res = filterKeys(tl, Cons(hd, acc))
-          assert(ListSpecs.noDuplicate(res) )
-          assert(res.content.subsetOf(l.content) )
-          assert(res.forall(k => aMap.contains(k)))
-          res
-        case Cons(_, tl)                       => 
-          val res = filterKeys(tl, acc)
-          assert(ListSpecs.noDuplicate(res) )
-          assert(res.content.subsetOf(l.content) )
-          assert(res.forall(k => aMap.contains(k)))
-          res
-        case Nil()                            => acc
+      require(allHashesIn(hashes, underlying.v.map))
+      decreases(hashes)
+      hashes match {
+        case Cons(h, tl) => getKeysFromHashes(tl, addBucketKeys(underlying.v.apply(h), acc))
+        case Nil()       => acc
       }
-    
-    }.ensuring(res => 
-      val aMap = map
-      ListSpecs.noDuplicate(res) 
-      && res.content.subsetOf(l.content) 
-      && res.forall(k => aMap.contains(k)))
+    }.ensuring (res => res == keysFromHashes(underlying.v.map, hashes, acc))
 
     def repack(): Boolean = {
       require(valid)
@@ -336,22 +274,14 @@ object MutableHashMap {
     }.ensuring (res => res == false || map == old(this).map)
 
     @ghost
-    @inline
-    def simpleValid: Boolean = 
-      underlying.v.valid &&
+    override  def valid: Boolean = underlying.v.valid &&
       underlying.v.map.toList.forall((k, v) => noDuplicateKeys(v)) &&
       allKeysSameHashInMap(underlying.v.map, hashF)
-
-    @ghost
-    override def valid: Boolean = 
-      val keysList = this.keys
-      simpleValid &&
-      this.map.keys().forall(k => keysList.contains(k))
 
     @pure
     @ghost
     def map: ListMap[K, V] = {
-      require(simpleValid)
+      require(valid)
       extractMap(underlying.v.map.toList)
     }.ensuring(res => TupleListOpsGenK.invariantList(res.toList))
 
@@ -454,6 +384,71 @@ object MutableHashMap {
     l match {
       case Cons(hd, tl) if containsKey(hd._2, k) => getPair(hd._2, k).get._2
       case Cons(hd, tl)                          => getValue(tl, k)
+    }
+  }
+
+  /** Adds the keys of the bucket `l` to `acc`.
+    */
+  def addBucketKeys[K, V](l: List[(K, V)], acc: List[K]): List[K] = {
+    decreases(l)
+    l match {
+      case Cons(hd, tl) => addBucketKeys(tl, Cons(hd._1, acc))
+      case Nil()        => acc
+    }
+  }
+
+  @ghost
+  def allHashesIn[K, V](hashes: List[Long], lm: ListLongMap[List[(K, V)]]): Boolean = {
+    decreases(hashes)
+    hashes match {
+      case Cons(h, tl) => lm.contains(h) && allHashesIn(tl, lm)
+      case Nil()       => true
+    }
+  }
+
+  /** Specification of getKeysFromHashes, on the abstract map of buckets
+    */
+  @ghost
+  def keysFromHashes[K, V](lm: ListLongMap[List[(K, V)]], hashes: List[Long], acc: List[K]): List[K] = {
+    require(allHashesIn(hashes, lm))
+    decreases(hashes)
+    hashes match {
+      case Cons(h, tl) => keysFromHashes(lm, tl, addBucketKeys(lm.apply(h), acc))
+      case Nil()       => acc
+    }
+  }
+
+  /** True iff the bucket of one of the given hashes contains the key
+    */
+  @ghost
+  def inBucketsOf[K, V](lm: ListLongMap[List[(K, V)]], hashes: List[Long], key: K): Boolean = {
+    require(allHashesIn(hashes, lm))
+    decreases(hashes)
+    hashes match {
+      case Cons(h, tl) => containsKey(lm.apply(h), key) || inBucketsOf(lm, tl, key)
+      case Nil()       => false
+    }
+  }
+
+  /** True iff no key of the bucket is in the list
+    */
+  @ghost
+  def noKeyOfBucketIn[K, V](l: List[(K, V)], keys: List[K]): Boolean = {
+    decreases(l)
+    l match {
+      case Cons(hd, tl) => !keys.contains(hd._1) && noKeyOfBucketIn(tl, keys)
+      case Nil()        => true
+    }
+  }
+
+  /** True iff no key of the list has its hash in the given hashes
+    */
+  @ghost
+  def noHashOfKeysIn[K](keys: List[K], hashes: List[Long], hashF: Hashable[K]): Boolean = {
+    decreases(keys)
+    keys match {
+      case Cons(k, tl) => !hashes.contains(hashF.hash(k)) && noHashOfKeysIn(tl, hashes, hashF)
+      case Nil()       => true
     }
   }
 
@@ -1739,4 +1734,314 @@ object MutableHashMap {
       case Nil()                        => ()
 
   }.ensuring (_ => !l.contains((key, v)))
+
+  // ----------------- Lemmas for getKeys ------------------------------------------------------------
+
+  @opaque
+  @inlineOnce
+  @ghost
+  def lemmaSubsetOfKeysThenAllHashesIn[K, V](hashes: List[Long], lm: ListLongMap[List[(K, V)]]): Unit = {
+    require(hashes.content.subsetOf(lm.keys().content))
+    decreases(hashes)
+    hashes match {
+      case Cons(h, tl) =>
+        ListLongMapLemmas.keysContainsIffContains(lm, h)
+        lemmaSubsetOfKeysThenAllHashesIn(tl, lm)
+      case Nil() => ()
+    }
+  }.ensuring (_ => allHashesIn(hashes, lm))
+
+  @opaque
+  @inlineOnce
+  @ghost
+  def lemmaBucketOfHashIsValid[K, V](lm: ListLongMap[List[(K, V)]], hash: Long, hashF: Hashable[K]): Unit = {
+    require(lm.toList.forall((k, v) => noDuplicateKeys(v)))
+    require(allKeysSameHashInMap(lm, hashF))
+    require(lm.contains(hash))
+
+    ListLongMapLemmas.lemmaGetValueImpliesTupleContained(lm, hash, lm.apply(hash))
+    ListSpecs.forallContained(lm.toList, (k, v) => noDuplicateKeys(v), (hash, lm.apply(hash)))
+    lemmaInLongMapAllKeySameHashThenForTuple(lm.toList, hash, lm.apply(hash), hashF)
+  }.ensuring (_ => noDuplicateKeys(lm.apply(hash)) && allKeysSameHash(lm.apply(hash), hash, hashF))
+
+  @opaque
+  @inlineOnce
+  @ghost
+  def lemmaContainsKeyThenSameHash[K, V](l: List[(K, V)], key: K, hash: Long, hashF: Hashable[K]): Unit = {
+    require(allKeysSameHash(l, hash, hashF))
+    require(containsKey(l, key))
+    decreases(l)
+    l match {
+      case Cons(hd, tl) if hd._1 != key => lemmaContainsKeyThenSameHash(tl, key, hash, hashF)
+      case _                            => ()
+    }
+  }.ensuring (_ => hashF.hash(key) == hash)
+
+  @opaque
+  @inlineOnce
+  @ghost
+  def lemmaGetPairDefinedIffContainsKey[K, V](l: List[(K, V)], key: K): Unit = {
+    require(noDuplicateKeys(l))
+    decreases(l)
+    l match {
+      case Cons(hd, tl) if hd._1 != key => lemmaGetPairDefinedIffContainsKey(tl, key)
+      case _                            => ()
+    }
+  }.ensuring (_ => getPair(l, key).isDefined == containsKey(l, key))
+
+  @opaque
+  @inlineOnce
+  @ghost
+  def lemmaAddBucketKeysContains[K, V](l: List[(K, V)], acc: List[K], key: K): Unit = {
+    decreases(l)
+    l match {
+      case Cons(hd, tl) => lemmaAddBucketKeysContains(tl, Cons(hd._1, acc), key)
+      case Nil()        => ()
+    }
+  }.ensuring (_ => addBucketKeys(l, acc).contains(key) == (acc.contains(key) || containsKey(l, key)))
+
+  @opaque
+  @inlineOnce
+  @ghost
+  def lemmaKeysFromHashesContains[K, V](lm: ListLongMap[List[(K, V)]], hashes: List[Long], acc: List[K], key: K): Unit = {
+    require(allHashesIn(hashes, lm))
+    decreases(hashes)
+    hashes match {
+      case Cons(h, tl) =>
+        lemmaAddBucketKeysContains(lm.apply(h), acc, key)
+        lemmaKeysFromHashesContains(lm, tl, addBucketKeys(lm.apply(h), acc), key)
+      case Nil() => ()
+    }
+  }.ensuring (_ => keysFromHashes(lm, hashes, acc).contains(key) == (acc.contains(key) || inBucketsOf(lm, hashes, key)))
+
+  @opaque
+  @inlineOnce
+  @ghost
+  def lemmaInBucketsOfThenInBucketOfItsHash[K, V](lm: ListLongMap[List[(K, V)]], hashes: List[Long], key: K, hashF: Hashable[K]): Unit = {
+    require(lm.toList.forall((k, v) => noDuplicateKeys(v)))
+    require(allKeysSameHashInMap(lm, hashF))
+    require(allHashesIn(hashes, lm))
+    require(inBucketsOf(lm, hashes, key))
+    decreases(hashes)
+    hashes match {
+      case Cons(h, tl) if containsKey(lm.apply(h), key) =>
+        lemmaBucketOfHashIsValid(lm, h, hashF)
+        lemmaContainsKeyThenSameHash(lm.apply(h), key, h, hashF)
+      case Cons(h, tl) => lemmaInBucketsOfThenInBucketOfItsHash(lm, tl, key, hashF)
+      case Nil()       => ()
+    }
+  }.ensuring (_ => lm.contains(hashF.hash(key)) && containsKey(lm.apply(hashF.hash(key)), key))
+
+  @opaque
+  @inlineOnce
+  @ghost
+  def lemmaInBucketOfAHashThenInBucketsOf[K, V](lm: ListLongMap[List[(K, V)]], hashes: List[Long], hash: Long, key: K): Unit = {
+    require(allHashesIn(hashes, lm))
+    require(hashes.contains(hash))
+    require(lm.contains(hash))
+    require(containsKey(lm.apply(hash), key))
+    decreases(hashes)
+    hashes match {
+      case Cons(h, tl) if h != hash => lemmaInBucketOfAHashThenInBucketsOf(lm, tl, hash, key)
+      case _                        => ()
+    }
+  }.ensuring (_ => inBucketsOf(lm, hashes, key))
+
+  /** A key is in the map iff it is in the bucket of one of the hashes, when the hashes are all the keys of the map of buckets
+    */
+  @opaque
+  @inlineOnce
+  @ghost
+  def lemmaInBucketsOfIffInMap[K, V](lm: ListLongMap[List[(K, V)]], hashes: List[Long], key: K, hashF: Hashable[K]): Unit = {
+    require(lm.toList.forall((k, v) => noDuplicateKeys(v)))
+    require(allKeysSameHashInMap(lm, hashF))
+    require(allHashesIn(hashes, lm))
+    require(hashes.content == lm.keys().content)
+
+    val hash = hashF.hash(key)
+    if (inBucketsOf(lm, hashes, key)) {
+      lemmaInBucketsOfThenInBucketOfItsHash(lm, hashes, key, hashF)
+      lemmaBucketOfHashIsValid(lm, hash, hashF)
+      lemmaGetPairDefinedIffContainsKey(lm.apply(hash), key)
+      lemmaInLongMapThenInGenericMap(lm, key, hashF)
+    } else if (extractMap(lm.toList).contains(key)) {
+      lemmaInGenericMapThenInLongMap(lm, key, hashF)
+      lemmaBucketOfHashIsValid(lm, hash, hashF)
+      lemmaGetPairDefinedIffContainsKey(lm.apply(hash), key)
+      ListLongMapLemmas.keysContainsIffContains(lm, hash)
+      lemmaInBucketOfAHashThenInBucketsOf(lm, hashes, hash, key)
+      check(false)
+    }
+  }.ensuring (_ => inBucketsOf(lm, hashes, key) == extractMap(lm.toList).contains(key))
+
+  @opaque
+  @inlineOnce
+  @ghost
+  def lemmaKeysFromHashesSubsetOfMapKeys[K, V](lm: ListLongMap[List[(K, V)]], hashes: List[Long], l: List[K], hashF: Hashable[K]): Unit = {
+    require(lm.toList.forall((k, v) => noDuplicateKeys(v)))
+    require(allKeysSameHashInMap(lm, hashF))
+    require(allHashesIn(hashes, lm))
+    require(hashes.content == lm.keys().content)
+    require(l.content.subsetOf(keysFromHashes(lm, hashes, Nil[K]()).content))
+    decreases(l)
+    l match {
+      case Cons(k, tl) =>
+        lemmaKeysFromHashesContains(lm, hashes, Nil[K](), k)
+        lemmaInBucketsOfIffInMap(lm, hashes, k, hashF)
+        assert(extractMap(lm.toList).contains(k))
+        assert(extractMap(lm.toList).keys().contains(k))
+        lemmaKeysFromHashesSubsetOfMapKeys(lm, hashes, tl, hashF)
+      case Nil() => ()
+    }
+  }.ensuring (_ => l.content.subsetOf(extractMap(lm.toList).keys().content))
+
+  @opaque
+  @inlineOnce
+  @ghost
+  def lemmaMapKeysSubsetOfKeysFromHashes[K, V](lm: ListLongMap[List[(K, V)]], hashes: List[Long], l: List[K], hashF: Hashable[K]): Unit = {
+    require(lm.toList.forall((k, v) => noDuplicateKeys(v)))
+    require(allKeysSameHashInMap(lm, hashF))
+    require(allHashesIn(hashes, lm))
+    require(hashes.content == lm.keys().content)
+    require(l.content.subsetOf(extractMap(lm.toList).keys().content))
+    decreases(l)
+    l match {
+      case Cons(k, tl) =>
+        assert(extractMap(lm.toList).keys().contains(k))
+        assert(extractMap(lm.toList).contains(k))
+        lemmaInBucketsOfIffInMap(lm, hashes, k, hashF)
+        lemmaKeysFromHashesContains(lm, hashes, Nil[K](), k)
+        lemmaMapKeysSubsetOfKeysFromHashes(lm, hashes, tl, hashF)
+      case Nil() => ()
+    }
+  }.ensuring (_ => l.content.subsetOf(keysFromHashes(lm, hashes, Nil[K]()).content))
+
+  @opaque
+  @inlineOnce
+  @ghost
+  def lemmaNoKeyOfBucketInBiggerList[K, V](l: List[(K, V)], keys: List[K], newKey: K): Unit = {
+    require(noKeyOfBucketIn(l, keys))
+    require(!containsKey(l, newKey))
+    decreases(l)
+    l match {
+      case Cons(hd, tl) => lemmaNoKeyOfBucketInBiggerList(tl, keys, newKey)
+      case Nil()        => ()
+    }
+  }.ensuring (_ => noKeyOfBucketIn(l, Cons(newKey, keys)))
+
+  @opaque
+  @inlineOnce
+  @ghost
+  def lemmaAddBucketKeysNoDuplicate[K, V](l: List[(K, V)], acc: List[K]): Unit = {
+    require(noDuplicateKeys(l))
+    require(ListSpecs.noDuplicate(acc))
+    require(noKeyOfBucketIn(l, acc))
+    decreases(l)
+    l match {
+      case Cons(hd, tl) =>
+        lemmaNoKeyOfBucketInBiggerList(tl, acc, hd._1)
+        lemmaAddBucketKeysNoDuplicate(tl, Cons(hd._1, acc))
+      case Nil() => ()
+    }
+  }.ensuring (_ => ListSpecs.noDuplicate(addBucketKeys(l, acc)))
+
+  @opaque
+  @inlineOnce
+  @ghost
+  def lemmaNoHashOfKeysInThenNotContained[K](keys: List[K], hashes: List[Long], key: K, hashF: Hashable[K]): Unit = {
+    require(noHashOfKeysIn(keys, hashes, hashF))
+    require(hashes.contains(hashF.hash(key)))
+    decreases(keys)
+    keys match {
+      case Cons(k, tl) => lemmaNoHashOfKeysInThenNotContained(tl, hashes, key, hashF)
+      case Nil()       => ()
+    }
+  }.ensuring (_ => !keys.contains(key))
+
+  @opaque
+  @inlineOnce
+  @ghost
+  def lemmaNoHashOfKeysInThenNoKeyOfBucketIn[K, V](l: List[(K, V)], hash: Long, keys: List[K], hashes: List[Long], hashF: Hashable[K]): Unit = {
+    require(allKeysSameHash(l, hash, hashF))
+    require(noHashOfKeysIn(keys, hashes, hashF))
+    require(hashes.contains(hash))
+    decreases(l)
+    l match {
+      case Cons(hd, tl) =>
+        lemmaNoHashOfKeysInThenNotContained(keys, hashes, hd._1, hashF)
+        lemmaNoHashOfKeysInThenNoKeyOfBucketIn(tl, hash, keys, hashes, hashF)
+      case Nil() => ()
+    }
+  }.ensuring (_ => noKeyOfBucketIn(l, keys))
+
+  @opaque
+  @inlineOnce
+  @ghost
+  def lemmaNoHashOfKeysInTail[K](keys: List[K], hash: Long, hashes: List[Long], hashF: Hashable[K]): Unit = {
+    require(noHashOfKeysIn(keys, Cons(hash, hashes), hashF))
+    decreases(keys)
+    keys match {
+      case Cons(k, tl) => lemmaNoHashOfKeysInTail(tl, hash, hashes, hashF)
+      case Nil()       => ()
+    }
+  }.ensuring (_ => noHashOfKeysIn(keys, hashes, hashF))
+
+  @opaque
+  @inlineOnce
+  @ghost
+  def lemmaAddBucketKeysNoHashOfKeysIn[K, V](l: List[(K, V)], hash: Long, acc: List[K], hashes: List[Long], hashF: Hashable[K]): Unit = {
+    require(allKeysSameHash(l, hash, hashF))
+    require(noHashOfKeysIn(acc, hashes, hashF))
+    require(!hashes.contains(hash))
+    decreases(l)
+    l match {
+      case Cons(hd, tl) => lemmaAddBucketKeysNoHashOfKeysIn(tl, hash, Cons(hd._1, acc), hashes, hashF)
+      case Nil()        => ()
+    }
+  }.ensuring (_ => noHashOfKeysIn(addBucketKeys(l, acc), hashes, hashF))
+
+  @opaque
+  @inlineOnce
+  @ghost
+  def lemmaKeysFromHashesNoDuplicate[K, V](lm: ListLongMap[List[(K, V)]], hashes: List[Long], acc: List[K], hashF: Hashable[K]): Unit = {
+    require(lm.toList.forall((k, v) => noDuplicateKeys(v)))
+    require(allKeysSameHashInMap(lm, hashF))
+    require(allHashesIn(hashes, lm))
+    require(ListSpecs.noDuplicate(hashes))
+    require(ListSpecs.noDuplicate(acc))
+    require(noHashOfKeysIn(acc, hashes, hashF))
+    decreases(hashes)
+    hashes match {
+      case Cons(h, tl) =>
+        val bucket = lm.apply(h)
+        lemmaBucketOfHashIsValid(lm, h, hashF)
+        lemmaNoHashOfKeysInThenNoKeyOfBucketIn(bucket, h, acc, hashes, hashF)
+        lemmaAddBucketKeysNoDuplicate(bucket, acc)
+        lemmaNoHashOfKeysInTail(acc, h, tl, hashF)
+        lemmaAddBucketKeysNoHashOfKeysIn(bucket, h, acc, tl, hashF)
+        lemmaKeysFromHashesNoDuplicate(lm, tl, addBucketKeys(bucket, acc), hashF)
+      case Nil() => ()
+    }
+  }.ensuring (_ => ListSpecs.noDuplicate(keysFromHashes(lm, hashes, acc)))
+
+  /** The keys collected from the buckets of all the hashes are the keys of the map, each exactly once
+    */
+  @opaque
+  @inlineOnce
+  @ghost
+  def lemmaKeysFromHashesAreTheKeys[K, V](lm: ListLongMap[List[(K, V)]], hashes: List[Long], hashF: Hashable[K]): Unit = {
+    require(lm.toList.forall((k, v) => noDuplicateKeys(v)))
+    require(allKeysSameHashInMap(lm, hashF))
+    require(allHashesIn(hashes, lm))
+    require(ListSpecs.noDuplicate(hashes))
+    require(hashes.content == lm.keys().content)
+
+    val res = keysFromHashes(lm, hashes, Nil[K]())
+    lemmaKeysFromHashesNoDuplicate(lm, hashes, Nil[K](), hashF)
+    lemmaKeysFromHashesSubsetOfMapKeys(lm, hashes, res, hashF)
+    lemmaMapKeysSubsetOfKeysFromHashes(lm, hashes, extractMap(lm.toList).keys(), hashF)
+  }.ensuring (_ =>
+    ListSpecs.noDuplicate(keysFromHashes(lm, hashes, Nil[K]()))
+      && keysFromHashes(lm, hashes, Nil[K]()).content == extractMap(lm.toList).keys().content
+  )
 }
