@@ -2,6 +2,8 @@ name: MutableMaps Benchmarks
 # JMH comparison of the verified maps of data-structures/maps/mutablemaps with the Scala standard library:
 #   verified MutableLongMap vs mutable.LongMap, verified MutableHashMap vs mutable.HashMap and immutable.HashMap.
 # The standard profile takes about 2h15 (the full JMH suite takes about 48 hours and is not run here).
+# It also runs the benchmarks of data-structures/maps/longMapGenC (a few minutes): LongMapFixedSize compiled to C with
+# GenC, against the JVM and a hand-written C hash table.
 # The HTML report, the JMH JSON results and the logs are uploaded as the artifact "mutablemaps-benchmarks".
 on:
   workflow_dispatch:
@@ -32,8 +34,9 @@ env:
 jobs:
   mutablemaps-benchmarks:
     runs-on: [self-hosted, linux]
-    # The standard profile needs about 2h15; the measurements of the groups that finished are still reported after a timeout
-    timeout-minutes: 240
+    # The standard profile needs about 2h15, after at most 50 minutes for the GenC benchmarks; the measurements of the
+    # groups that finished are still reported after a timeout
+    timeout-minutes: 290
     steps:
     - name: Checkout
       uses: actions/checkout@v6
@@ -52,6 +55,31 @@ jobs:
         wget https://github.com/sbt/sbt/releases/download/v1.10.1/sbt-1.10.1.tgz -O "$JAVA_OPTS_TMP_DIR/sbt.tgz" --no-verbose
         mkdir -p "$JAVA_OPTS_TMP_DIR/sbt-launcher" && tar xfz "$JAVA_OPTS_TMP_DIR/sbt.tgz" -C "$JAVA_OPTS_TMP_DIR/sbt-launcher"
         echo "$JAVA_OPTS_TMP_DIR/sbt-launcher/sbt/bin" >> "$GITHUB_PATH"
+        rm -rf "$RESULTS_DIR"
+    # GenC needs the Stainless command line tool, which the sbt plugin of the JMH benchmarks does not give.
+    # A failure here only skips the GenC benchmarks: the report then has no section about them.
+    - name: Build Stainless for the GenC benchmarks
+      id: stainless-cli
+      continue-on-error: true
+      timeout-minutes: 30
+      env:
+        STAINLESS_VERSION: ${{ inputs.stainless }}
+      run: |
+        ref="$STAINLESS_VERSION"
+        if [[ "$ref" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then ref="v$ref"; fi
+        git clone --quiet https://github.com/epfl-lara/stainless.git "$JAVA_OPTS_TMP_DIR/stainless"
+        cd "$JAVA_OPTS_TMP_DIR/stainless"
+        git checkout --quiet --detach "$ref" || git checkout --quiet --detach "origin/$ref"
+        git submodule update --quiet --init --recursive
+        sbt -batch universal:stage
+        echo "$JAVA_OPTS_TMP_DIR/stainless/frontends/dotty/target/universal/stage/bin" >> "$GITHUB_PATH"
+    # Before the JMH benchmarks, which can use all the time of the job. The programs are not verified here,
+    # so the solvers are not needed; gcc is.
+    - name: Run GenC benchmarks
+      if: steps.stainless-cli.outcome == 'success'
+      continue-on-error: true
+      timeout-minutes: 20
+      run: data-structures/maps/longMapGenC/run_benchmarks.sh --output "$RESULTS_DIR"
     - name: Run benchmarks
       # Shorter than the timeout of the job, so that the report and the upload steps still have time to run
       timeout-minutes: 225
@@ -59,7 +87,6 @@ jobs:
         PROFILE: ${{ inputs.profile }}
         STAINLESS_VERSION: ${{ inputs.stainless }}
       run: |
-        rm -rf "$RESULTS_DIR"
         "$PROJECT_DIR/run_benchmarks_ci.sh" --profile "$PROFILE" --stainless "$STAINLESS_VERSION" --output "$RESULTS_DIR"
     - name: Generate report
       # Also after a failure or a timeout: the groups that finished are reported
