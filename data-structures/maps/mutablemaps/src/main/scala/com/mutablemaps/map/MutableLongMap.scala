@@ -115,6 +115,14 @@ object MutableLongMap {
       underlying.remove(key)
     }.ensuring (res => valid && (if (res) map == old(this).map - key else map == old(this).map))
 
+    /** Returns the keys of the map, each exactly once, in no particular order. Linear in the size of the underlying array.
+      */
+    @pure
+    override def getKeys(): List[Long] = {
+      require(valid)
+      underlying.getKeys()
+    }.ensuring (res => valid && ListSpecs.noDuplicate(res) && res.content == map.keys().content)
+
     // require(_size < 268435456) // Smallest size that can trigger a problem with a certain mask
     @pure
     def computeNewMask(oldMask: Int, _vacant: Int, _size: Int): Int = {
@@ -414,6 +422,7 @@ object MutableLongMap {
     import LongMapFixedSize.lemmaPutValidKeyPreservesForallSeekEntryOrOpen
     import LongMapFixedSize.lemmaArrayNoDuplicateRemoveOneThenNotContain
     import LongMapFixedSize.getCurrentListMap
+    import LongMapFixedSize.getCurrentListMapNoExtraKeys
     import LongMapFixedSize.lemmaKeyInListMapIsInArray
     import LongMapFixedSize.lemmaValidKeyInArrayIsInListMap
     import LongMapFixedSize.lemmaKeyInListMapThenSameValueInArray
@@ -950,6 +959,56 @@ object MutableLongMap {
       true
 
     }.ensuring (res => res && valid && map.contains(key) && (map == old(this).map + (key, v)))
+
+    /** Returns the keys of the map, each exactly once, in no particular order. Linear in the size of the array.
+      */
+    @pure
+    def getKeys(): List[Long] = {
+      require(valid)
+      val arrayKeys = getKeysFrom(0, Nil[Long]())
+      val withZero = if ((extraKeys & 1) != 0) Cons(0L, arrayKeys) else arrayKeys
+      val res = if ((extraKeys & 2) != 0) Cons(Long.MinValue, withZero) else withZero
+      ghostExpr({
+        val noExtraKeys = getCurrentListMapNoExtraKeys(_keys, _values, mask, extraKeys, zeroValue, minValue, 0, defaultEntry)
+        ListLongMapLemmas.addKeysContent(noExtraKeys, 0L, zeroValue)
+        ListLongMapLemmas.addKeysContent(noExtraKeys + (0L, zeroValue), Long.MinValue, minValue)
+        ListLongMapLemmas.addKeysContent(noExtraKeys, Long.MinValue, minValue)
+      })
+      res
+    }.ensuring (res => ListSpecs.noDuplicate(res) && res.content == map.keys().content)
+
+    /** Adds to `acc` the keys stored in the array at the indices from `from` on.
+      */
+    @pure
+    def getKeysFrom(from: Int, acc: List[Long]): List[Long] = {
+      require(valid)
+      require(from >= 0 && from <= _keys.length)
+      require(ListOps.noDuplicate(acc))
+      require(!acc.contains(0) && !acc.contains(Long.MinValue))
+      require(arrayNoDuplicates(_keys, from, acc))
+      decreases(_keys.length - from)
+
+      if (from >= _keys.length) {
+        acc
+      } else {
+        val k = _keys(from)
+        if (k != 0 && k != Long.MinValue) {
+          ghostExpr(
+            ListLongMapLemmas.addKeysContent(
+              getCurrentListMapNoExtraKeys(_keys, _values, mask, extraKeys, zeroValue, minValue, from + 1, defaultEntry),
+              k,
+              _values(from)
+            )
+          )
+          getKeysFrom(from + 1, Cons(k, acc))
+        } else {
+          getKeysFrom(from + 1, acc)
+        }
+      }
+    }.ensuring (res =>
+      ListOps.noDuplicate(res) && !res.contains(0) && !res.contains(Long.MinValue) &&
+        res.content == acc.content ++ getCurrentListMapNoExtraKeys(_keys, _values, mask, extraKeys, zeroValue, minValue, from, defaultEntry).keys().content
+    )
 
     @ghost
     def valid: Boolean = {

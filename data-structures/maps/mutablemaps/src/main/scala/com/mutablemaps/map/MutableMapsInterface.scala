@@ -81,6 +81,15 @@ object MutableMapInterface{
       require(valid)
       AbstractMethodBody[Boolean]()
     }.ensuring(res => valid && (if (res) then abstractMap == old(this).abstractMap - key else abstractMap == old(this).abstractMap))
+
+    /**
+     * @return the keys of the map, each exactly once, in no particular order
+     */
+    @pure
+    def getKeys(): List[Long] = {
+      require(valid)
+      AbstractMethodBody[List[Long]]()
+    }.ensuring(res => valid && ListSpecs.noDuplicate(res) && res.content == abstractMap.keys().content)
   }
 
   @mutable
@@ -109,6 +118,7 @@ object MutableMapInterface{
 
     @pure
     def size: Int
+
     @pure
     def isEmpty: Boolean = {
       require(valid)
@@ -136,5 +146,14 @@ object MutableMapInterface{
       require(valid)
       AbstractMethodBody[Boolean]()
     }.ensuring(res => valid && (if (res) then abstractMap.eq(old(this).abstractMap - key) else abstractMap.eq(old(this).abstractMap)))
+
+    /**
+     * @return the keys of the map, each exactly once, in no particular order
+     */
+    @pure
+    def getKeys(): List[K] = {
+      require(valid)
+      AbstractMethodBody[List[K]]()
+    }.ensuring(res => valid && ListSpecs.noDuplicate(res) && res.content == abstractMap.keys().content)
   }
 }
