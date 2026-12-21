@@ -7,6 +7,8 @@ import stainless.collection.ListOps.noDuplicate
 
 import stainless.lang.StaticChecks.* // Comment out when using the OptimisedEnsuring object below
 object ListSet {
+  def empty[A]: ListSet[A] = ListSet(Nil[A]())
+
   case class ListSet[A](l: List[A]) {
     require(noDuplicate(l))
 
@@ -22,27 +24,29 @@ object ListSet {
       l.isEmpty
     }.ensuring(res => res == (l.size == 0))
 
+    /** Extensional equality: both sets contain the same elements, regardless of the order of the underlying lists
+      */
+    @pure
+    def eq(other: ListSet[A]): Boolean = l.content == other.l.content
+
     @pure
     def contains(a: A): Boolean = {
       l.contains(a)
-    }
+    }.ensuring(res => res == l.content.contains(a))
 
     @pure
     def +(a: A): ListSet[A] = {
       if (contains(a)) this else ListSet(a :: l)
-    }.ensuring(res => res.contains(a))
+    }.ensuring(res => res.contains(a) && res.l.content == l.content ++ Set(a))
 
     @pure
     def -(a: A): ListSet[A] = {
       lemmaFilterNotPreservesNoDuplicate(l, a)
       lemmaFilterNotDoesNotContain(l, a)
+      lemmaFilterNotContent(l, a)
       ListSet(l.filterNot(_ == a))
-    }.ensuring(res => !res.contains(a))
+    }.ensuring(res => !res.contains(a) && res.l.content == l.content -- Set(a))
   }
-
-
-
-
 
   // ------------------------------------ LEMMAS ------------------------------------
   @opaque @ghost @inlineOnce
@@ -71,4 +75,12 @@ object ListSet {
         }
     }
   }.ensuring(_ => !l.filterNot(_ == a).contains(a))
+
+  @opaque @ghost @inlineOnce
+  def lemmaFilterNotContent[A](l: List[A], a: A): Unit = {
+    l match {
+      case Nil() => ()
+      case Cons(h, t) => lemmaFilterNotContent(t, a)
+    }
+  }.ensuring(_ => l.filterNot(_ == a).content == l.content -- Set(a))
 }

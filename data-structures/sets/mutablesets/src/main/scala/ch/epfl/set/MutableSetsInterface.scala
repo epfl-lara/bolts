@@ -8,6 +8,8 @@ import stainless.lang.*
 
 import stainless.lang.StaticChecks.* // Comment out when using the OptimisedEnsuring object below
 
+import ch.epfl.set.ListSet.ListSet
+
 object MutableSetInterface{
   @mutable @noeq
   trait MutableSet[V] {
@@ -20,13 +22,14 @@ object MutableSetInterface{
 
     /**
      * @return an instance of the executable specification of the Set
-     * This is an instance stainless.lang.Set
+     * This is an instance of ListSet. As the order of the elements is not specified,
+     * the postconditions below use ListSet.eq (same elements) rather than ==
      */
     @ghost
     @pure
-    def abstractSet: Set[V] = {
+    def abstractSet: ListSet[V] = {
       require(valid)
-      AbstractMethodBody[Set[V]]()
+      AbstractMethodBody[ListSet[V]]()
     }
 
     @pure
@@ -47,11 +50,11 @@ object MutableSetInterface{
     def update(v: V): Boolean = {
       require(valid)
       AbstractMethodBody[Boolean]()
-    }.ensuring(res => valid && (if (res) then abstractSet.contains(v) && (abstractSet == old(this).abstractSet + v) else abstractSet == old(this).abstractSet))
+    }.ensuring(res => valid && (if (res) then abstractSet.contains(v) && abstractSet.eq(old(this).abstractSet + v) else abstractSet.eq(old(this).abstractSet)))
     
     def remove(v: V): Boolean = {
       require(valid)
       AbstractMethodBody[Boolean]()
-    }.ensuring(res => valid && (if (res) then abstractSet == old(this).abstractSet - v else abstractSet == old(this).abstractSet))
+    }.ensuring(res => valid && (if (res) then abstractSet.eq(old(this).abstractSet - v) else abstractSet.eq(old(this).abstractSet)))
   }
 }
